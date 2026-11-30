@@ -1,0 +1,15 @@
+project_id = "hiro-and-nous"
+[functions.family]
+verify_jwt = false
+[functions.google-calendar-callback]
+verify_jwt = false
+[functions.calendar-worker]
+verify_jwt = false
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/invited_google_signup"
+[auth]
+site_url = "https://ianisrbc.github.io/hiro-and-nous/"
+additional_redirect_urls = ["https://ianisrbc.github.io/hiro-and-nous/"]
+[auth.email]
+enable_signup = false

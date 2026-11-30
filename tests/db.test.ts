@@ -1,0 +1,58 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFile, readdir } from "node:fs/promises";
+import assert from "node:assert/strict";
+import test from "node:test";
+test("isolation, deux accords distincts, décisions répétées, version périmée et outbox", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(
+      "create role supabase_auth_admin;create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key);create table auth.identities(user_id uuid,provider text,identity_data jsonb);create function auth.uid() returns uuid language sql as $$select current_setting('app.uid',true)::uuid$$;",
+    );
+    for (const f of (await readdir("supabase/migrations")).sort())
+      await db.exec(await readFile("supabase/migrations/" + f, "utf8"));
+    const ids = [1, 2, 3].map((n) => "00000000-0000-4000-8000-00000000000" + n);
+    for (const id of ids)
+      await db.query("insert into auth.users values($1)", [id]);
+    await db.query(
+      "insert into members values(1,$1,'A'),(2,$2,'B')",
+      ids.slice(0, 2),
+    );
+    await db.exec("set role authenticated");
+    const login = (i: number) =>
+      db.query("select set_config('app.uid',$1,false)", [ids[i]]);
+    const diff = JSON.stringify([
+      { day: "2026-11-30", kind: "matin", owner: 1, version: 0 },
+    ]);
+    const propose = async () =>
+      (await db.query<{ id: string }>("select propose($1,0) id", [diff]))
+        .rows[0].id;
+    const decide = async (id: string) =>
+      (
+        await db.query<{ status: string }>("select decide($1,true) status", [
+          id,
+        ])
+      ).rows[0].status;
+    await login(2);
+    assert.equal((await db.query("select * from members")).rows.length, 0);
+    await assert.rejects(propose);
+    await login(0);
+    await assert.rejects(
+      db.exec("insert into slots values('2026-11-30','matin',1,1)"),
+    );
+    const a = await propose(),
+      b = await propose();
+    assert.equal(await decide(a), "en attente");
+    await login(1);
+    assert.deepEqual(await Promise.all([decide(a), decide(a)]), [
+      "appliquée",
+      "appliquée",
+    ]);
+    assert.equal(await decide(b), "à recalculer");
+    assert.equal((await db.query("select * from sync_jobs")).rows.length, 1);
+    await login(2);
+    assert.equal((await db.query("select * from slots")).rows.length, 0);
+    await assert.rejects(decide(a));
+  } finally {
+    await db.close();
+  }
+});
