@@ -184,6 +184,7 @@ export function Discussion({
       changes: Slot[];
       revision: number;
     } | null>(null);
+  const [preference, setPreference] = useState<string | null>(null);
   const recorder = useRef<MediaRecorder | null>(null),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     mounted = useRef(true);
@@ -242,16 +243,22 @@ export function Discussion({
     if (!body) return;
     work(true);
     setSuggest(null);
+    setPreference(null);
     await act(async () => {
       value(await api().from("messages").insert({ body, seat }));
       setText("");
       if (useAI) {
         await edge({ action: "busy", start }).catch(() => {});
-        const result = await edge<{ changes: Slot[]; revision: number }>({
+        const result = await edge<{
+          changes: Slot[];
+          revision: number;
+          preference?: string;
+        }>({
           action: "chat",
           text: body,
           start,
         });
+        setPreference(result.preference ?? null);
         if (result.changes.length) setSuggest(result);
       }
     });
@@ -305,6 +312,22 @@ export function Discussion({
           </article>
         ))}
       </div>
+      {preference && (
+        <button
+          onClick={() =>
+            act(async () => {
+              value(
+                await api()
+                  .from("preferences")
+                  .insert({ seat, body: preference }),
+              );
+              setPreference(null);
+            })
+          }
+        >
+          Mémoriser cette préférence
+        </button>
+      )}
       {suggest && (
         <button onClick={() => prepare(suggest.changes, suggest.revision)}>
           Examiner l’échange proposé
@@ -568,8 +591,9 @@ export function Preferences({ data, seat, act }: Common & { seat: number }) {
       <h2>Comptes invités</h2>
       <p>{data.members.map((p) => p.name).join(" et ")}</p>
       <p>
-        Les demandes et leur historique sont disponibles dans l’accueil. Chaque
-        changement d’affectation demande deux accords.
+        Les demandes et leur historique sont disponibles dans l’accueil. Le
+        premier planning se confirme seul. Les modifications suivantes se
+        valident ensemble par lot.
       </p>
       <button onClick={() => api().auth.signOut()}>Se déconnecter</button>
     </>

@@ -1,3 +1,4 @@
+import { balance, windowSlots, label, type Slot } from "./planning.ts";
 import { db, checked, env, Fault, jsonResult } from "./base.ts";
 import { instant } from "./event.ts";
 const endpoint = "https://api.groq.com/openai/v1/";
@@ -76,40 +77,26 @@ export async function assistant(person: number, text: string, start: string) {
   const prefs = checked(
     await db.from("preferences").select("seat,body").limit(12),
   );
-  const slots = [];
-  for (let offset = 0; offset < 14; offset++) {
-    const day = new Date(Date.parse(start) + offset * 86400000)
-        .toISOString()
-        .slice(0, 10),
-      weekday = new Date(day).getUTCDay() || 7;
-    for (const kind of ["matin", "soir"]) {
-      const s = saved.find((s) => s.day === day && s.kind === kind);
-      if (!s && !cfg.days.includes(weekday)) continue;
-      const at = instant(day, cfg[kind]);
-      const available = [1, 2].filter(
-        (p) =>
-          !rules.some(
-            (r) =>
-              r.seat === p &&
-              r.kind === kind &&
-              (r.day === day || r.weekday === weekday),
-          ) &&
-          !busy.some(
-            (b) =>
-              b.seat === p &&
-              Date.parse(b.starts) < at + cfg.minutes * 60000 &&
-              Date.parse(b.ends) > at,
-          ),
-      );
-      slots.push({
-        day,
-        kind,
-        version: s?.version ?? 0,
-        owner: s?.owner ?? 0,
-        available,
-      });
-    }
-  }
+  const slots = windowSlots(start, cfg, saved).map((slot) => {
+    const at = instant(slot.day, cfg[slot.kind]);
+    const available = [1, 2].filter(
+      (p) =>
+        !rules.some(
+          (r) =>
+            r.seat === p &&
+            r.kind === slot.kind &&
+            (r.day === slot.day ||
+              r.weekday === (new Date(slot.day).getUTCDay() || 7)),
+        ) &&
+        !busy.some(
+          (b) =>
+            b.seat === p &&
+            Date.parse(b.starts) < at + cfg.minutes * 60000 &&
+            Date.parse(b.ends) > at,
+        ),
+    );
+    return { ...slot, available };
+  });
   const tool = {
     type: "function",
     function: {
@@ -140,7 +127,43 @@ export async function assistant(person: number, text: string, start: string) {
       model: Deno.env.get("GROQ_CHAT_MODEL") || "llama-3.3-70b-versatile",
       temperature: 0.1,
       max_completion_tokens: 500,
-      tools: [tool],
+      tools: [
+        tool,
+        ...[
+          {
+            name: "get_planning",
+            description: "Lire le planning à une date précise",
+            field: "day",
+          },
+          {
+            name: "get_availability",
+            description: "Lire les contraintes connues pour une date",
+            field: "day",
+          },
+          {
+            name: "propose_preference",
+            description:
+              "Formuler une préférence à faire confirmer explicitement",
+            field: "preference",
+          },
+          {
+            name: "optimize_planning",
+            description: "Calculer une répartition équitable sur la période",
+            field: "",
+          },
+        ].map((t) => ({
+          type: "function",
+          function: {
+            name: t.name,
+            description: t.description,
+            parameters: {
+              type: "object",
+              properties: t.field ? { [t.field]: { type: "string" } } : {},
+              required: t.field ? [t.field] : [],
+            },
+          },
+        })),
+      ],
       messages: [
         {
           role: "system",
@@ -166,40 +189,101 @@ export async function assistant(person: number, text: string, start: string) {
   const m = r.choices?.[0]?.message;
   if (!m) throw new Fault(502, "Réponse IA illisible");
   let reply = String(m.content || "").slice(0, 2000);
-  const changes = [];
+  const changes: Slot[] = [];
+  let preference: string | null = null;
   if (m.tool_calls?.length) {
     const fn = m.tool_calls[0].function;
-    if (fn.name !== "propose_swap") throw new Fault(502, "Suggestion invalide");
-    const parsed = JSON.parse(fn.arguments).changes;
-    if (!Array.isArray(parsed) || !parsed.length || parsed.length > 28)
-      throw new Fault(502, "Suggestion invalide");
-    const seen = new Set();
-    for (const c of parsed) {
-      const s = slots[c.index];
+    const args = JSON.parse(fn.arguments);
+    if (fn.name === "propose_preference") {
       if (
-        !Number.isInteger(c.index) ||
-        !s ||
-        seen.has(c.index) ||
-        s.owner === -1 ||
-        s.owner === c.owner ||
-        !s.available.includes(c.owner)
+        typeof args.preference !== "string" ||
+        !args.preference.trim() ||
+        args.preference.length > 500
       )
-        throw new Fault(422, "Suggestion incompatible avec les contraintes");
-      seen.add(c.index);
-      changes.push({
-        day: s.day,
-        kind: s.kind,
-        version: s.version,
-        owner: c.owner,
-      });
+        throw new Fault(422, "Préférence invalide");
+      preference = args.preference.trim();
+      reply = "Préférence à confirmer : " + preference;
+    } else if (fn.name === "get_planning" || fn.name === "get_availability") {
+      if (
+        typeof args.day !== "string" ||
+        args.day < start ||
+        args.day > end ||
+        !/^\d{4}-\d\d-\d\d$/.test(args.day)
+      )
+        throw new Fault(422, "Date hors période");
+      const selected = slots.filter((s) => s.day === args.day);
+      reply = selected.length
+        ? label(args.day) +
+          " — " +
+          selected
+            .map(
+              (s) =>
+                s.kind +
+                " : " +
+                (fn.name === "get_planning"
+                  ? s.owner < 0
+                    ? "fermé"
+                    : s.owner
+                      ? "parent " + s.owner
+                      : "à attribuer"
+                  : s.available.length
+                    ? "aucun conflit connu pour " +
+                      s.available.map((p) => "parent " + p).join(" et ")
+                    : "deux parents indisponibles"),
+            )
+            .join(". ")
+        : "Aucun créneau pour cette date.";
+    } else if (fn.name === "optimize_planning") {
+      const constraints = slots.flatMap((s) =>
+        [1, 2]
+          .filter((p) => !s.available.includes(p))
+          .map((seat) => ({ day: s.day, kind: s.kind, weekday: null, seat })),
+      );
+      changes.push(...balance(slots, constraints));
+      reply = changes.length
+        ? "Répartition équilibrée à examiner."
+        : "La répartition respecte déjà les contraintes et l’équilibre possible.";
+    } else if (fn.name === "propose_swap") {
+      const parsed = args.changes;
+      if (!Array.isArray(parsed) || !parsed.length || parsed.length > 28)
+        throw new Fault(502, "Suggestion invalide");
+      const seen = new Set();
+      for (const c of parsed) {
+        const s = slots[c.index];
+        if (
+          !Number.isInteger(c.index) ||
+          !s ||
+          seen.has(c.index) ||
+          s.owner === -1 ||
+          s.owner === c.owner ||
+          !s.available.includes(c.owner)
+        )
+          throw new Fault(422, "Suggestion incompatible avec les contraintes");
+        seen.add(c.index);
+        changes.push({
+          day: s.day,
+          kind: s.kind,
+          version: s.version,
+          owner: c.owner,
+        });
+      }
+    } else throw new Fault(422, "Outil inconnu");
+    if (changes.length) {
+      const counts = [1, 2].map(
+        (p) =>
+          slots.filter(
+            (s) =>
+              (changes.find((c) => c.day === s.day && c.kind === s.kind)
+                ?.owner ?? s.owner) === p,
+          ).length,
+      );
+      reply =
+        "Répartition proposée : " +
+        counts[0] +
+        " créneaux pour le parent 1 et " +
+        counts[1] +
+        " pour le parent 2. Vous pouvez ajouter cette proposition au lot.";
     }
-    const total = slots.filter(
-      (s, i) => (parsed.find((c) => c.index === i)?.owner ?? s.owner) === 1,
-    ).length;
-    reply =
-      "Échange proposé. Après modification, le parent 1 aurait " +
-      total +
-      " créneaux sur la période.";
   }
   if (!reply) throw new Fault(502, "Réponse vide");
   checked(
@@ -207,5 +291,5 @@ export async function assistant(person: number, text: string, start: string) {
       .from("messages")
       .insert({ seat: person, body: reply, assistant: true }),
   );
-  return { reply, changes, revision: cfg.revision };
+  return { reply, changes, preference, revision: cfg.revision };
 }

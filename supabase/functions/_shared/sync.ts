@@ -57,9 +57,22 @@ async function runJob(j: Job, dest: { seat: number; calendar: string }) {
     checked(await db.from("event_links").delete().match(match));
     return;
   }
-  const name = checked(
-    await db.from("members").select("name").eq("seat", slot.owner).single(),
-  )!.name;
+  const member = checked(
+    await db
+      .from("members")
+      .select("name")
+      .eq("seat", slot.owner)
+      .maybeSingle(),
+  );
+  const name =
+    member?.name ??
+    checked(
+      await db
+        .from("invitations")
+        .select("name")
+        .eq("seat", slot.owner)
+        .single(),
+    )!.name;
   const start = instant(j.day, cfg[j.kind]);
   const end = start + cfg.minutes * 60000;
   const body = {
@@ -111,15 +124,12 @@ export async function worker() {
       result = syncFailure(e instanceof Fault ? e.status : 503, j.attempts);
     }
     checked(
-      await db
-        .from("sync_jobs")
-        .update(result)
-        .match({
-          day: j.day,
-          kind: j.kind,
-          version: j.version,
-          lease: j.lease,
-        }),
+      await db.from("sync_jobs").update(result).match({
+        day: j.day,
+        kind: j.kind,
+        version: j.version,
+        lease: j.lease,
+      }),
     );
   }
   return { processed: jobs.length };

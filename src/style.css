@@ -510,3 +510,104 @@ summary {
     font-size: 2.3rem;
   }
 }
+.week {
+  margin: 1.6rem 0;
+}
+.grid-scroll {
+  overflow-x: auto;
+  background: white;
+  border: 1px solid #d8dfd3;
+  border-radius: 16px;
+  padding: 0.35rem;
+}
+.week-grid {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: center;
+}
+.week-grid th,
+.week-grid td {
+  padding: 0.25rem;
+  vertical-align: middle;
+}
+.week-grid thead span {
+  display: block;
+  text-transform: capitalize;
+  font-size: 0.86rem;
+  color: #566958;
+}
+.week-grid thead strong {
+  font:
+    600 1.35rem Georgia,
+    serif;
+}
+.week-grid th[aria-current="date"] {
+  background: #e1ebd6;
+  border-radius: 0.6rem;
+}
+.week-grid tbody th {
+  width: 3.4rem;
+}
+.week-grid th svg {
+  margin: auto;
+  background: none;
+}
+.week-grid th small {
+  font-size: 0.76rem;
+  margin-top: 0.2rem;
+}
+.grid-cell {
+  position: relative;
+  min-width: 44px;
+  width: 100%;
+  border: 0;
+  font-size: 1.15rem;
+}
+.grid-cell.seat0,
+.grid-cell.seat-1 {
+  background: #f0f1eb;
+}
+.grid-cell.staged {
+  outline: 2px dashed #476a40;
+  outline-offset: -2px;
+}
+.grid-cell svg {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+}
+.batch-bar {
+  background: #e5eedc;
+  border-radius: 12px;
+  margin: 1rem 0;
+  padding: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.draft-item {
+  padding: 0.4rem 0;
+}
+.draft-item button {
+  font-size: 0.85rem;
+  margin-left: 0.4rem;
+}
+.grid-cell.seat1 {
+  background: #dceac8;
+}
+.grid-cell.seat2 {
+  background: #f6dacf;
+}
+@media (max-width: 460px) {
+  .week-grid th,
+  .week-grid td {
+    padding: 0.15rem;
+  }
+  .grid-scroll {
+    padding: 0.25rem;
+  }
+  .week-grid tbody th {
+    width: 2.7rem;
+  }
+}

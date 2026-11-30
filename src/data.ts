@@ -43,6 +43,7 @@ export type Proposal = {
   created_at: string;
 };
 export type Data = {
+  initialized: boolean;
   members: { seat: number; uid: string; name: string }[];
   settings: Settings;
   slots: Slot[];
@@ -61,6 +62,7 @@ export async function load(start: string): Promise<Data> {
   value(await db.rpc("join_family"));
   const [
     members,
+    context,
     settings,
     slots,
     rules,
@@ -72,6 +74,7 @@ export async function load(start: string): Promise<Data> {
     busy,
   ] = await Promise.all([
     db.from("members").select("*").order("seat"),
+    db.rpc("planning_context"),
     db.from("settings").select("*").single(),
     db
       .from("slots")
@@ -108,7 +111,13 @@ export async function load(start: string): Promise<Data> {
     throw new Error("Ce compte ne dispose pas d’une invitation au foyer.");
   const all = value(slots) ?? [];
   return {
-    members: people,
+    initialized: value(context).initialized,
+    members: (value(context).people ?? people).map(
+      (p: { seat: number; name: string }) => ({
+        ...p,
+        uid: people.find((m) => m.seat === p.seat)?.uid ?? "",
+      }),
+    ),
     settings: value(settings)!,
     slots: all.filter((s) => s.day >= start),
     previous: all.filter((s) => s.day < start),

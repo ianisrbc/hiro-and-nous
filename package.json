@@ -11,7 +11,8 @@
     "build": "vite build && node scripts/sw.mjs",
     "test:mobile": "playwright test",
     "test:concurrency": "node scripts/concurrency.mjs",
-    "typecheck:edge": "deno check --node-modules-dir=manual supabase/functions/family/index.ts supabase/functions/google-calendar-callback/index.ts supabase/functions/calendar-worker/index.ts"
+    "typecheck:edge": "deno check --node-modules-dir=manual supabase/functions/family/index.ts supabase/functions/google-calendar-callback/index.ts supabase/functions/calendar-worker/index.ts",
+    "test:providers": "deno test --allow-env --node-modules-dir=manual tests/edge-mocks.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.50.0",

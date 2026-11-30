@@ -44,6 +44,7 @@ test("préparer un dépôt puis donner son accord", async ({ page }) => {
   await page.route("https://fixture.supabase.co/**", async (r) => {
     const path = new URL(r.request().url()).pathname.split("/").pop();
     let payload: unknown = [];
+    if (path === "planning_context") payload = { initialized: false };
     if (path === "join_family") payload = 1;
     if (path === "members")
       payload = [
@@ -59,7 +60,9 @@ test("préparer un dépôt puis donner son accord", async ({ page }) => {
         minutes: 15,
       };
     if (path === "family") payload = { warnings: ["Agenda déconnecté"] };
-    if (path === "propose") {
+    if (path === "submit_batch") {
+      expect(r.request().postDataJSON().initial).toBe(true);
+      expect(r.request().postDataJSON().diff).toHaveLength(2);
       submissions++;
       payload = "test";
     }
@@ -71,9 +74,16 @@ test("préparer un dépôt puis donner son accord", async ({ page }) => {
     .first()
     .click();
   await page.getByRole("button", { name: "Sacha", exact: true }).click();
+  await page
+    .getByRole("button", { name: /Récupération.*À attribuer/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Camille", exact: true }).click();
+  await expect(page.getByText("2 modifications en brouillon")).toBeVisible();
+  await page.getByRole("button", { name: "Relire le lot" }).click();
   await expect(page.getByText("Agenda déconnecté")).toBeVisible();
   expect(submissions).toBe(0);
-  await page.getByRole("button", { name: "Donner mon accord" }).click();
+  await page.getByRole("button", { name: "Créer le premier planning" }).click();
   await expect(
     page.getByRole("heading", { name: "Bonjour, Camille." }),
   ).toBeVisible();

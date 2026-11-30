@@ -18,6 +18,7 @@ import {
   X,
   Menu,
 } from "lucide-react";
+import { PlanningGrid } from "./PlanningGrid";
 import { Brand } from "./main";
 import { api, load, value, edge, type Data, type Proposal } from "./data";
 import {
@@ -26,6 +27,7 @@ import {
   plus,
   label,
   windowSlots,
+  mergeBatch,
   key,
   balance,
   blocked,
@@ -66,7 +68,12 @@ export function Sheet({
     </dialog>
   );
 }
-type Draft = { changes: Slot[]; revision: number; warnings: string[] };
+type Draft = {
+  changes: Slot[];
+  revision: number;
+  warnings: string[];
+  initial: boolean;
+};
 const route = () =>
   pages.find((p) => p[0] === location.hash.slice(1).split("?")[0])?.[0] ??
   "accueil";
@@ -77,6 +84,7 @@ export function Family({ uid }: { uid: string }) {
     [err, error] = useState(""),
     [busy, setBusy] = useState(false),
     [draft, setDraft] = useState<Draft | null>(null),
+    [review, setReview] = useState(false),
     [edit, setEdit] = useState<Slot | null>(null),
     [swap, setSwap] = useState(""),
     [online, setOnline] = useState(navigator.onLine),
@@ -99,7 +107,7 @@ export function Family({ uid }: { uid: string }) {
     const nav = () => {
       setPage(route());
       showMore(false);
-      setDraft(null);
+      setReview(false);
       setEdit(null);
       error("");
     };
@@ -164,7 +172,13 @@ export function Family({ uid }: { uid: string }) {
   const name = (n: number) =>
     data.members.find((p) => p.seat === n)?.name ??
     (n === -1 ? "Crèche fermée" : "À attribuer");
-  const slots = windowSlots(start, data.settings, data.slots),
+  const committed = windowSlots(start, data.settings, data.slots);
+  const slots =
+      page === "planning"
+        ? committed.map(
+            (s) => draft?.changes.find((c) => key(c) === key(s)) ?? s,
+          )
+        : committed,
     rules: Rule[] = [...data.rules];
   for (const s of slots) {
     const at = instant(s.day, data.settings[s.kind]);
@@ -192,12 +206,49 @@ export function Family({ uid }: { uid: string }) {
       error("Aucun changement à proposer pour cette période.");
       return;
     }
-    void act(async () =>
-      setDraft({ changes, revision, warnings: await verify(changes[0].day) }),
-    );
+    try {
+      if (draft && draft.revision !== revision)
+        throw new Error(
+          "Les paramètres ont changé. Videz le brouillon avant de recommencer.",
+        );
+      const merged = mergeBatch(draft?.changes ?? [], changes, committed);
+      if (merged.length && merged.at(-1)!.day > plus(merged[0].day, 13))
+        throw new Error(
+          "Regroupez les changements sur une même période de deux semaines.",
+        );
+      setDraft(
+        merged.length
+          ? {
+              changes: merged,
+              revision,
+              initial: !data!.initialized,
+              warnings: [],
+            }
+          : null,
+      );
+      error("");
+      if (page !== "planning") location.hash = "planning";
+    } catch (e) {
+      error((e as Error).message);
+    }
+  }
+  function removeItem(c: Slot) {
+    const changes = draft!.changes.filter((s) => key(s) !== key(c));
+    if (!changes.length) setReview(false);
+    setDraft(changes.length ? { ...draft!, changes } : null);
   }
   async function decide(p: Proposal, accept: boolean) {
-    if (accept) await verify(p.changes[0].day);
+    if (accept) {
+      const warnings = await verify(p.changes.map((c) => c.day).sort()[0]);
+      if (
+        warnings.length &&
+        !window.confirm(
+          warnings.join(" ") +
+            " Donner votre accord malgré cette incertitude ?",
+        )
+      )
+        return;
+    }
     const status = value(await api().rpc("decide", { pid: p.id, accept }));
     if (status === "à recalculer")
       error(
@@ -453,12 +504,43 @@ export function Family({ uid }: { uid: string }) {
                 </button>
               </div>
             )}
-            {Array.from(new Set(slots.map((s) => s.day))).map((day) => (
-              <section key={day}>
-                <h3>{label(day)}</h3>
-                {slots.filter((s) => s.day === day).map(row)}
-              </section>
-            ))}
+            {draft && (
+              <div className="batch-bar" role="status">
+                <strong>
+                  {draft.changes.length} modification
+                  {draft.changes.length > 1 ? "s" : ""} en brouillon
+                </strong>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      const warnings = await verify(draft.changes[0].day);
+                      setDraft({ ...draft, warnings });
+                      setReview(true);
+                    })
+                  }
+                >
+                  Relire le lot
+                </button>
+              </div>
+            )}
+            {!data.initialized && (
+              <p>
+                Composez le premier planning, puis confirmez-le en une fois.
+              </p>
+            )}
+            <PlanningGrid
+              slots={slots}
+              start={start}
+              times={data.settings}
+              name={name}
+              draft={draft?.changes ?? []}
+              rules={rules}
+              edit={(s) => {
+                setEdit(s);
+                setSwap("");
+              }}
+            />
           </>
         )}
         {page === "agendas" && <Agenda data={data} start={start} act={act} />}
@@ -532,16 +614,23 @@ export function Family({ uid }: { uid: string }) {
             )}
           </Sheet>
         )}
-        {draft && (
-          <Sheet close={() => setDraft(null)}>
-            <h2>Valider la proposition</h2>
+        {draft && review && (
+          <Sheet close={() => setReview(false)}>
+            <h2>
+              {draft.initial
+                ? "Confirmer le premier planning"
+                : "Relire le lot"}
+            </h2>
             <p>
-              Votre accord sera enregistré. Le second parent recevra la demande.
+              {draft.initial
+                ? "Ces affectations seront enregistrées ensemble dès votre confirmation."
+                : "Votre accord porte sur le lot entier. Le planning sera mis à jour après validation de l’autre parent."}
             </p>
             <ul>
               {draft.changes.map((c) => (
-                <li key={key(c)}>
-                  {label(c.day)} · {title(c)} · {name(c.owner)}
+                <li className="draft-item" key={key(c)}>
+                  {label(c.day)} · {title(c)} · {name(c.owner)}{" "}
+                  <button onClick={() => removeItem(c)}>Retirer</button>
                 </li>
               ))}
             </ul>
@@ -555,17 +644,32 @@ export function Family({ uid }: { uid: string }) {
               onClick={() =>
                 act(async () => {
                   value(
-                    await api().rpc("propose", {
+                    await api().rpc("submit_batch", {
+                      initial: draft.initial,
                       diff: draft.changes,
                       rev: draft.revision,
                     }),
                   );
+                  setReview(false);
                   setDraft(null);
                   location.hash = "accueil";
                 })
               }
             >
-              Donner mon accord
+              {draft.initial
+                ? "Créer le premier planning"
+                : "Envoyer le lot à l’autre parent"}
+            </button>
+            <button onClick={() => setReview(false)}>
+              Continuer les modifications
+            </button>
+            <button
+              onClick={() => {
+                setReview(false);
+                setDraft(null);
+              }}
+            >
+              Abandonner le lot
             </button>
           </Sheet>
         )}

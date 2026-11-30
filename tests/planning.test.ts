@@ -36,3 +36,18 @@ test("contraintes fermes et fermeture", () => {
   assert(!changes.some((x) => x.day === s[0].day && x.kind === "matin"));
   assert.equal(changes.find((x) => x.day === s[0].day)?.owner, 2);
 });
+test("le lot garde la dernière affectation et annule un retour à l’origine", async () => {
+  const { mergeBatch } = await import("../src/planning");
+  const base = windowSlots("2026-11-30", defaults, []);
+  const batch = mergeBatch(
+    [],
+    base.slice(0, 2).map((s) => ({ ...s, owner: 1 })),
+    base,
+  );
+  assert.equal(batch.length, 2);
+  assert.equal(mergeBatch(batch, [{ ...base[0], owner: 2 }], base)[0].owner, 2);
+  assert.equal(mergeBatch(batch, [base[0]], base).length, 1);
+  assert.throws(() =>
+    mergeBatch(batch, [{ ...base[0], version: 1, owner: 2 }], base),
+  );
+});

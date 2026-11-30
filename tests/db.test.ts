@@ -39,6 +39,54 @@ test("isolation, deux accords distincts, décisions répétées, version périm�
     await assert.rejects(
       db.exec("insert into slots values('2026-11-30','matin',1,1)"),
     );
+    const batchDays = ["2026-12-07", "2026-12-08"];
+    const batch = (owner: number, version: number) =>
+      JSON.stringify(
+        batchDays.map((day) => ({ day, kind: "soir", owner, version })),
+      );
+    const submit = async (initial: boolean, owner: number, version: number) =>
+      (
+        await db.query<{ id: string }>("select submit_batch($1,0,$2) id", [
+          batch(owner, version),
+          initial,
+        ])
+      ).rows[0].id;
+    await login(2);
+    await assert.rejects(submit(true, 1, 0));
+    await login(0);
+    const initial = await submit(true, 1, 0);
+    assert.equal(
+      (await db.query("select * from approvals where proposal=$1", [initial]))
+        .rows.length,
+      1,
+    );
+    assert.equal(
+      (await db.query("select * from slots where owner=1")).rows.length,
+      2,
+    );
+    await assert.rejects(submit(true, 2, 1));
+    const lot = await submit(false, 2, 1);
+    assert.equal(await decide(lot), "en attente");
+    await login(1);
+    await db.query(
+      "insert into rules(seat,day,kind) values(2,'2026-12-08','soir')",
+    );
+    assert.equal(await decide(lot), "à recalculer");
+    assert.equal(
+      (await db.query("select * from slots where owner=1")).rows.length,
+      2,
+    );
+    await db.exec("delete from rules where seat=2");
+    await login(0);
+    const fresh = await submit(false, 2, 1);
+    await login(1);
+    assert.equal(await decide(fresh), "appliquée");
+    assert.equal(
+      (await db.query("select * from slots where owner=2 and version=2")).rows
+        .length,
+      2,
+    );
+    await login(0);
     const a = await propose(),
       b = await propose();
     assert.equal(await decide(a), "en attente");
@@ -48,7 +96,7 @@ test("isolation, deux accords distincts, décisions répétées, version périm�
       "appliquée",
     ]);
     assert.equal(await decide(b), "à recalculer");
-    assert.equal((await db.query("select * from sync_jobs")).rows.length, 1);
+    assert.equal((await db.query("select * from sync_jobs")).rows.length, 3);
     await login(2);
     assert.equal((await db.query("select * from slots")).rows.length, 0);
     await assert.rejects(decide(a));

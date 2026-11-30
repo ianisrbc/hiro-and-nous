@@ -26,15 +26,13 @@ export async function consent(seat: number, uid: string) {
       .lt("expires", new Date().toISOString()),
   );
   checked(
-    await db
-      .from("oauth_states")
-      .insert({
-        seat,
-        uid,
-        state,
-        verifier,
-        expires: new Date(Date.now() + 600000).toISOString(),
-      }),
+    await db.from("oauth_states").insert({
+      seat,
+      uid,
+      state,
+      verifier,
+      expires: new Date(Date.now() + 600000).toISOString(),
+    }),
   );
   const scopes = [
     "calendar.calendarlist.readonly",
@@ -97,16 +95,6 @@ export async function saveCalendar(
     throw new Fault(400, "Sélection personnelle invalide");
   if (personal.includes(list.shared?.calendar ?? shared))
     throw new Fault(400, "Séparez les agendas personnels et commun.");
-  if (
-    shared &&
-    !list.shared &&
-    Deno.env.get("TEST_CALENDAR_ONLY") === "true" &&
-    !list.items.some((c) => c.id === shared && /\btest\b/i.test(c.summary))
-  )
-    throw new Fault(
-      400,
-      "Pour la recette, choisissez un agenda dont le nom contient le mot Test.",
-    );
   if (shared && !list.shared) {
     if (
       !list.items.some(
