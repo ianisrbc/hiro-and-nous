@@ -7,6 +7,15 @@ import {
 } from "../_shared/calendar.ts";
 import { assistant, transcribe } from "../_shared/assistant.ts";
 import { worker } from "../_shared/sync.ts";
+const actionLabels = new Map([
+  ["audio", "la dictée"],
+  ["chat", "l’assistant"],
+  ["connect", "la connexion Google"],
+  ["list", "la liste des agendas"],
+  ["save", "la sélection des agendas"],
+  ["busy", "la vérification des disponibilités"],
+  ["retry", "le réessai de synchronisation"],
+]);
 Deno.serve(async (req) => {
   const origin = new URL(env("APP_URL")).origin;
   const headers = {
@@ -42,8 +51,33 @@ Deno.serve(async (req) => {
       type: req.headers.get("Content-Type") || "",
     });
     const p = audio ? { action: "audio" } : JSON.parse(await body.text());
-    if (!checked(await db.rpc("take_quota", { person: seat })))
-      throw new Fault(429, "Limite horaire atteinte.");
+    const label = actionLabels.get(p?.action);
+    if (!label || (p.action === "audio" && !audio))
+      throw new Fault(400, "Action inconnue");
+    const seconds = checked(
+      await db.rpc("reserve_action", { person: seat, operation: p.action }),
+    );
+    if (seconds > 0) {
+      const time = new Intl.DateTimeFormat("fr-FR", {
+        timeZone: "Europe/Paris",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(Date.now() + seconds * 1000);
+      return Response.json(
+        {
+          error:
+            "Limite horaire pour " +
+            label +
+            ". Réessayez à " +
+            time +
+            " (heure de Paris).",
+        },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(seconds) },
+        },
+      );
+    }
     let data;
     switch (p.action) {
       case "audio":

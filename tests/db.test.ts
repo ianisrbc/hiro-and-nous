@@ -17,7 +17,26 @@ test("isolation, deux accords distincts, décisions répétées, version périm�
       "insert into members values(1,$1,'A'),(2,$2,'B')",
       ids.slice(0, 2),
     );
-    await db.exec("set role authenticated");
+    await db.exec("set role service_role");
+    const reserve = async (seat: number, action: string) =>
+      (
+        await db.query<{ wait: number }>(
+          "select reserve_action($1,$2) as wait",
+          [seat, action],
+        )
+      ).rows[0].wait;
+    for (let i = 0; i < 30; i++) assert.equal(await reserve(1, "chat"), 0);
+    const wait = await reserve(1, "chat");
+    assert(wait >= 1 && wait <= 3600);
+    for (const action of ["busy", "audio", "list", "save", "connect", "retry"])
+      assert.equal(await reserve(1, action), 0);
+    assert.equal(await reserve(2, "chat"), 0);
+    await db.exec(
+      "update action_usage set hour_start=hour_start-interval '1 hour'",
+    );
+    assert.equal(await reserve(1, "chat"), 0);
+    await db.exec("reset role;set role authenticated");
+    await assert.rejects(reserve(1, "chat"));
     const login = (i: number) =>
       db.query("select set_config('app.uid',$1,false)", [ids[i]]);
     const diff = JSON.stringify([
