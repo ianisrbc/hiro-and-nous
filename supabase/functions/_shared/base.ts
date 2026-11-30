@@ -115,13 +115,38 @@ export async function google(seat: number) {
       }),
   };
 }
-export async function jsonResult(r: Response) {
-  if (!r.ok)
+export async function jsonResult(
+  r: Response,
+  provider: "Google Agenda" | "Groq" = "Google Agenda",
+) {
+  if (r.ok) return await r.json();
+  if (r.status === 429)
     throw new Fault(
-      r.status === 429 ? 429 : 502,
-      r.status === 429
-        ? "Quota atteint, réessayez plus tard."
-        : "Le service externe est indisponible.",
+      429,
+      "Quota de " + provider + " atteint. Réessayez plus tard.",
     );
-  return await r.json();
+  if (provider === "Groq") {
+    const body = await r.json().catch(() => null);
+    const code = body?.error?.code;
+    if (
+      r.status === 404 ||
+      code === "model_decommissioned" ||
+      code === "model_not_found"
+    )
+      throw new Fault(
+        502,
+        "Le modèle configuré est indisponible sur ce compte Groq.",
+      );
+    if (r.status === 401 || r.status === 403)
+      throw new Fault(
+        502,
+        "Groq refuse l’accès. Vérifiez la clé et les modèles autorisés côté serveur.",
+      );
+    if (code === "tool_use_failed")
+      throw new Fault(
+        422,
+        "L’assistant n’a pas pu préparer cette proposition. Précisez le jour et le créneau.",
+      );
+  }
+  throw new Fault(502, provider + " a renvoyé une erreur (" + r.status + ").");
 }

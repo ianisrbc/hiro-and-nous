@@ -252,8 +252,44 @@ export function Family({ uid }: { uid: string }) {
     const status = value(await api().rpc("decide", { pid: p.id, accept }));
     if (status === "à recalculer")
       error(
-        "Les disponibilités ou le planning ont changé. Préparez une nouvelle proposition.",
+        "Le planning ou les disponibilités ont changé. Dans l’historique, touchez « Recalculer le lot » pour reprendre la proposition.",
       );
+  }
+  async function rebuild(p: Proposal) {
+    if (draft)
+      throw new Error("Terminez d’abord votre brouillon dans Planning.");
+    const first = p.changes.map((c) => c.day).sort()[0];
+    const current = await load(first);
+    const saved = windowSlots(first, current.settings, current.slots);
+    const changes: Slot[] = [];
+    for (const c of p.changes) {
+      const live = saved.find((s) => key(s) === key(c));
+      if (!live)
+        throw new Error(
+          "Les jours de crèche ont changé. Revoyez les créneaux dans Planning.",
+        );
+      if (live.owner === c.owner) continue;
+      if (live.version !== c.version)
+        throw new Error(
+          label(c.day) +
+            " · " +
+            title(c) +
+            " a été modifié. Revoyez cette affectation dans Planning.",
+        );
+      changes.push({ ...live, owner: c.owner });
+    }
+    if (!changes.length)
+      throw new Error(
+        "Tous les créneaux de ce lot sont déjà attribués comme prévu.",
+      );
+    setAnchor(monday(first));
+    setDraft({
+      changes,
+      revision: current.settings.revision,
+      initial: false,
+      warnings: [],
+    });
+    location.hash = "planning";
   }
   function row(s: Slot) {
     const Icon = s.kind === "matin" ? Sun : Sunset;
@@ -293,6 +329,11 @@ export function Family({ uid }: { uid: string }) {
             </li>
           ))}
         </ul>
+        {p.status === "à recalculer" && (
+          <button disabled={busy} onClick={() => act(() => rebuild(p))}>
+            Recalculer le lot
+          </button>
+        )}
         {p.status === "en attente" && (
           <div className="actions">
             {seat !== p.author && (

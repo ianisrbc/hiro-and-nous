@@ -15,6 +15,7 @@ async function call(path: string, body: FormData | string) {
       body,
       signal: AbortSignal.timeout(40000),
     }),
+    "Groq",
   );
 }
 export async function transcribe(blob: Blob) {
@@ -124,7 +125,7 @@ export async function assistant(person: number, text: string, start: string) {
   const r = await call(
     "chat/completions",
     JSON.stringify({
-      model: Deno.env.get("GROQ_CHAT_MODEL") || "llama-3.3-70b-versatile",
+      model: Deno.env.get("GROQ_CHAT_MODEL") || "openai/gpt-oss-20b",
       temperature: 0.1,
       max_completion_tokens: 500,
       tools: [

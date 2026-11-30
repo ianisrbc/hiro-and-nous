@@ -16,8 +16,21 @@ globalThis.fetch = async (input, init) =>
   );
 const { assistant, transcribe } =
   await import("../supabase/functions/_shared/assistant.ts");
-const { tokens, seal, unseal } =
+const { tokens, seal, unseal, jsonResult } =
   await import("../supabase/functions/_shared/base.ts");
+Deno.test(
+  "Groq identifie un modèle inaccessible sans révéler la réponse du fournisseur",
+  async () => {
+    const response = Response.json(
+      { error: { code: "model_not_found", message: "confidentiel" } },
+      { status: 404 },
+    );
+    await assert.rejects(jsonResult(response, "Groq"), {
+      status: 502,
+      message: "Le modèle configuré est indisponible sur ce compte Groq.",
+    });
+  },
+);
 Deno.test("OAuth révoqué et chiffrement authentifié", async () => {
   handler = () => Response.json({ error: "invalid_grant" }, { status: 400 });
   await assert.rejects(tokens({ refresh_token: "fixture" }), { status: 401 });
@@ -119,6 +132,10 @@ Deno.test(
           remote = { ...payload(), etag: "first" };
           return Response.json(remote);
         }
+        if (method === "PATCH") {
+          remote = { ...remote, ...payload(), etag: "updated" };
+          return Response.json(remote);
+        }
         return remote
           ? Response.json(remote)
           : new Response(null, { status: 404 });
@@ -147,9 +164,28 @@ Deno.test(
     await worker();
     assert.equal(creates, 1);
     assert(remote);
+    assert.equal(
+      Reflect.get(remote, "summary"),
+      "Parent fictif - Dépôt crèche",
+    );
+    Object.assign(remote, { summary: "Dépôt crèche · Parent fictif" });
+    await worker();
+    assert.equal(
+      Reflect.get(remote!, "summary"),
+      "Parent fictif - Dépôt crèche",
+    );
     Object.assign(remote, { etag: "modified" });
     await worker();
     assert.equal(status, "conflit externe");
+    job.kind = "soir";
+    link = null;
+    remote = null;
+    await worker();
+    assert(remote);
+    assert.equal(
+      Reflect.get(remote, "summary"),
+      "Parent fictif - Récupération crèche",
+    );
   },
 );
 globalThis.addEventListener("unload", () => {

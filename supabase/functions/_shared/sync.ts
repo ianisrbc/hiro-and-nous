@@ -77,7 +77,9 @@ async function runJob(j: Job, dest: { seat: number; calendar: string }) {
   const end = start + cfg.minutes * 60000;
   const body = {
     summary:
-      (j.kind === "matin" ? "Dépôt" : "Récupération") + " crèche · " + name,
+      name +
+      " - " +
+      (j.kind === "matin" ? "Dépôt crèche" : "Récupération crèche"),
     start: {
       dateTime: new Date(start).toISOString(),
       timeZone: "Europe/Paris",
