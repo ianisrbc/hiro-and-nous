@@ -1,6 +1,6 @@
 # Hiro & Nous
 
-Carnet familial privé pour organiser les trajets de crèche. L’accueil présente le prochain trajet, les demandes et les synchronisations. Le planning couvre deux semaines en heure de Paris. Les jours apparaissent en colonnes, avec le dépôt et la récupération en lignes. Le premier planning du foyer se confirme en une fois par son auteur. Ensuite, chaque parent peut composer un lot, le relire et l’envoyer à l’autre parent pour une validation globale. Les deux parcours utilisent le même moteur de validation pour les propositions manuelles et celles de l’assistant.
+Carnet familial privé pour organiser les trajets de crèche. L’accueil présente le prochain trajet, les demandes et les synchronisations. Le planning couvre deux semaines en heure de Paris. Les jours apparaissent en colonnes, avec le dépôt et la récupération en lignes. Le premier planning du foyer se confirme en une fois par son auteur. Ensuite, chaque parent peut composer un lot, le relire et choisir de l’appliquer directement ou de l’envoyer à l’autre parent pour une validation globale. Les deux parcours utilisent le même moteur de validation pour les propositions manuelles et celles de l’assistant.
 
 ## Exécuter en local
 

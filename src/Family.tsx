@@ -255,6 +255,18 @@ export function Family({ uid }: { uid: string }) {
         "Le planning ou les disponibilités ont changé. Dans l’historique, touchez « Recalculer le lot » pour reprendre la proposition.",
       );
   }
+  async function submitDraft(direct: boolean) {
+    if (!draft) return;
+    const args = { diff: draft.changes, rev: draft.revision };
+    value(
+      direct
+        ? await api().rpc("submit_direct_batch", args)
+        : await api().rpc("submit_batch", { ...args, initial: draft.initial }),
+    );
+    setReview(false);
+    setDraft(null);
+    location.hash = "accueil";
+  }
   async function rebuild(p: Proposal) {
     if (draft)
       throw new Error("Terminez d’abord votre brouillon dans Planning.");
@@ -665,7 +677,7 @@ export function Family({ uid }: { uid: string }) {
             <p>
               {draft.initial
                 ? "Ces affectations seront enregistrées ensemble dès votre confirmation."
-                : "Votre accord porte sur le lot entier. Le planning sera mis à jour après validation de l’autre parent."}
+                : "Envoyez le lot pour validation ou appliquez-le immédiatement. Votre choix apparaîtra dans l’historique."}
             </p>
             <ul>
               {draft.changes.map((c) => (
@@ -682,25 +694,20 @@ export function Family({ uid }: { uid: string }) {
             <button
               className="primary"
               disabled={busy || !online}
-              onClick={() =>
-                act(async () => {
-                  value(
-                    await api().rpc("submit_batch", {
-                      initial: draft.initial,
-                      diff: draft.changes,
-                      rev: draft.revision,
-                    }),
-                  );
-                  setReview(false);
-                  setDraft(null);
-                  location.hash = "accueil";
-                })
-              }
+              onClick={() => act(() => submitDraft(false))}
             >
               {draft.initial
                 ? "Créer le premier planning"
                 : "Envoyer le lot à l’autre parent"}
             </button>
+            {!draft.initial && (
+              <button
+                disabled={busy || !online}
+                onClick={() => act(() => submitDraft(true))}
+              >
+                Appliquer sans demander à l’autre parent
+              </button>
+            )}
             <button onClick={() => setReview(false)}>
               Continuer les modifications
             </button>

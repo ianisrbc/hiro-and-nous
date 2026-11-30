@@ -119,6 +119,28 @@ test("isolation, deux accords distincts, décisions répétées, version périm�
     await login(2);
     assert.equal((await db.query("select * from slots")).rows.length, 0);
     await assert.rejects(decide(a));
+    const direct = () =>
+      db.query<{ id: string }>("select submit_direct_batch($1,0) id", [
+        batch(1, 2),
+      ]);
+    await assert.rejects(direct);
+    await login(0);
+    const applied = (await direct()).rows[0].id;
+    assert.equal(
+      (await db.query("select * from approvals where proposal=$1", [applied]))
+        .rows.length,
+      1,
+    );
+    assert.equal(
+      (await db.query("select * from slots where owner=1 and version=3")).rows
+        .length,
+      2,
+    );
+    assert.equal(
+      (await db.query("select * from sync_jobs where version=3")).rows.length,
+      2,
+    );
+    await assert.rejects(direct);
   } finally {
     await db.close();
   }

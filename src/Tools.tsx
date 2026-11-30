@@ -592,8 +592,8 @@ export function Preferences({ data, seat, act }: Common & { seat: number }) {
       <p>{data.members.map((p) => p.name).join(" et ")}</p>
       <p>
         Les demandes et leur historique sont disponibles dans l’accueil. Le
-        premier planning se confirme seul. Les modifications suivantes se
-        valident ensemble par lot.
+        premier planning se confirme seul. Chaque lot suivant peut être envoyé
+        pour validation ou appliqué directement.
       </p>
       <button onClick={() => api().auth.signOut()}>Se déconnecter</button>
     </>
