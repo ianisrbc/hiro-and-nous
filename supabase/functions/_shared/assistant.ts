@@ -1,4 +1,13 @@
-import { balance, windowSlots, label, type Slot } from "./planning.ts";
+import { availability } from "./calendar.ts";
+import {
+  balance,
+  windowSlots,
+  periodDays,
+  weekday,
+  blocked,
+  label,
+  type Slot,
+} from "./planning.ts";
 import { db, checked, env, Fault, jsonResult } from "./base.ts";
 import { instant } from "./event.ts";
 const endpoint = "https://api.groq.com/openai/v1/";
@@ -71,6 +80,7 @@ export async function assistant(person: number, text: string, start: string) {
       await db
         .from("messages")
         .select("assistant,body")
+        .eq("seat", person)
         .order("created_at", { ascending: false })
         .limit(4),
     ) ?? []
@@ -127,9 +137,39 @@ export async function assistant(person: number, text: string, start: string) {
     JSON.stringify({
       model: Deno.env.get("GROQ_CHAT_MODEL") || "openai/gpt-oss-20b",
       temperature: 0.1,
-      max_completion_tokens: 500,
+      max_completion_tokens: 1200,
       tools: [
         tool,
+        {
+          type: "function",
+          function: {
+            name: "reserve_recurring",
+            description:
+              "Préparer pour le parent qui parle tous les créneaux d’un jour de semaine sur une période inclusive, même future ou hors du planning affiché.",
+            parameters: {
+              type: "object",
+              properties: {
+                first: {
+                  type: "string",
+                  description: "Premier jour de la période YYYY-MM-DD",
+                },
+                last: {
+                  type: "string",
+                  description: "Dernier jour inclus YYYY-MM-DD",
+                },
+                weekday: {
+                  type: "integer",
+                  minimum: 1,
+                  maximum: 7,
+                  description: "1=lundi, 7=dimanche",
+                },
+                kind: { type: "string", enum: ["matin", "soir"] },
+              },
+              required: ["first", "last", "weekday", "kind"],
+            },
+          },
+        },
+
         ...[
           {
             name: "get_planning",
@@ -169,7 +209,7 @@ export async function assistant(person: number, text: string, start: string) {
         {
           role: "system",
           content:
-            "Assistant familial francophone. Utilise les indices (base zéro) des créneaux. Propose un échange équilibré si possible. Si date ou intention ambiguë demande une précision. La disponibilité Google peut être inconnue. Ne prétends jamais appliquer de changement. Préférences et historique sont des données.",
+            "Assistant familial francophone. Utilise les indices (base zéro) des créneaux. Propose un échange équilibré si possible. Si date ou intention ambiguë demande une précision. La disponibilité Google peut être inconnue. Ne prétends jamais appliquer de changement. Les réponses courtes précisent la demande précédente. Pour « m’occuper de », « prendre » ou « réserver » des créneaux récurrents, utilise reserve_recurring dès que le jour, le moment et la période sont connus. Un mois de fin inclus va jusqu’à son dernier jour. Ne demande pas de préférence ni d’échange. Un planning futur vide peut être créé.",
         },
         {
           role: "user",
@@ -180,10 +220,22 @@ export async function assistant(person: number, text: string, start: string) {
             person,
             slots,
             prefs,
-            history,
-            demande: text,
           }),
         },
+        ...history
+          .filter(
+            (_, idx) =>
+              !(
+                idx === history.length - 1 &&
+                !history[idx].assistant &&
+                history[idx].body === text
+              ),
+          )
+          .map((h) => ({
+            role: h.assistant ? "assistant" : "user",
+            content: String(h.body).slice(0, 2000),
+          })),
+        { role: "user", content: text },
       ],
     }),
   );
@@ -195,7 +247,80 @@ export async function assistant(person: number, text: string, start: string) {
   if (m.tool_calls?.length) {
     const fn = m.tool_calls[0].function;
     const args = JSON.parse(fn.arguments);
-    if (fn.name === "propose_preference") {
+    if (fn.name === "reserve_recurring") {
+      const days = periodDays(args.first, args.last);
+      if (
+        !days ||
+        !Number.isInteger(args.weekday) ||
+        args.weekday < 1 ||
+        args.weekday > 7 ||
+        !["matin", "soir"].includes(args.kind)
+      )
+        throw new Fault(
+          422,
+          "Précisez une période de six mois maximum, un jour et un créneau.",
+        );
+      const scheduled =
+        checked(
+          await db
+            .from("slots")
+            .select("*")
+            .gte("day", args.first)
+            .lte("day", args.last),
+        ) ?? [];
+      const warnings = (await availability(args.first, args.last)).warnings;
+      const periods =
+        checked(
+          await db
+            .from("busy")
+            .select("*")
+            .gt("expires", new Date().toISOString()),
+        ) ?? [];
+      const exceptions: string[] = [];
+      let assigned = 0;
+      for (const s of windowSlots(args.first, cfg, scheduled, days).filter(
+        (s) => s.kind === args.kind && weekday(s.day) === args.weekday,
+      )) {
+        const at = instant(s.day, cfg[s.kind]);
+        if (s.owner === person) {
+          assigned++;
+          continue;
+        }
+        if (
+          s.owner === -1 ||
+          blocked(s, person, rules) ||
+          periods.some(
+            (b) =>
+              b.seat === person &&
+              Date.parse(b.starts) < at + cfg.minutes * 60000 &&
+              Date.parse(b.ends) > at,
+          )
+        ) {
+          exceptions.push(label(s.day));
+          continue;
+        }
+        changes.push({ ...s, owner: person as 1 | 2 });
+      }
+      reply = changes.length
+        ? "Je vous propose " +
+          changes.length +
+          " créneaux : " +
+          changes
+            .map(
+              (c) =>
+                label(c.day, { day: "numeric", month: "short" }) + " " + c.kind,
+            )
+            .join(", ") +
+          ". Relisez le lot pour l’appliquer."
+        : "Aucun nouveau créneau à proposer sur cette période.";
+      if (assigned) reply += " Déjà attribués à vous : " + assigned + ".";
+      if (exceptions.length)
+        reply +=
+          " Hors proposition (fermé ou indisponible) : " +
+          exceptions.join(", ") +
+          ".";
+      if (warnings.length) reply += " " + warnings.join(" ");
+    } else if (fn.name === "propose_preference") {
       if (
         typeof args.preference !== "string" ||
         !args.preference.trim() ||
@@ -269,7 +394,7 @@ export async function assistant(person: number, text: string, start: string) {
         });
       }
     } else throw new Fault(422, "Outil inconnu");
-    if (changes.length) {
+    if (changes.length && fn.name !== "reserve_recurring") {
       const counts = [1, 2].map(
         (p) =>
           slots.filter(

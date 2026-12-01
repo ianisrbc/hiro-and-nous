@@ -1,3 +1,4 @@
+import { periodDays, plus } from "./planning.ts";
 import {
   db,
   env,
@@ -111,8 +112,10 @@ export async function saveCalendar(
   checked(await db.rpc("replace_busy", { person: seat, periods: [] }));
   return { ok: true };
 }
-export async function availability(start: string) {
+export async function availability(start: string, end?: string) {
   if (!/^\d{4}-\d\d-\d\d$/.test(start)) throw new Fault(400, "Date invalide");
+  const days = periodDays(start, end ?? plus(start, 13));
+  if (!days) throw new Fault(400, "Période invalide");
   const min = Date.parse(start + "T00:00Z") - 86400000;
   const warnings: string[] = [];
   for (const seat of [1, 2]) {
@@ -124,7 +127,7 @@ export async function availability(start: string) {
           method: "POST",
           body: JSON.stringify({
             timeMin: new Date(min).toISOString(),
-            timeMax: new Date(min + 17 * 86400000).toISOString(),
+            timeMax: new Date(min + (days + 3) * 86400000).toISOString(),
             items: g.personal.map((id) => ({ id })),
           }),
         }),

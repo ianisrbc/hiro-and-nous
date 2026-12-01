@@ -46,9 +46,14 @@ export const label = (
     ...options,
     timeZone: "Europe/Paris",
   });
-export function windowSlots(start: string, settings: Settings, saved: Slot[]) {
+export function windowSlots(
+  start: string,
+  settings: Settings,
+  saved: Slot[],
+  days = 14,
+) {
   const slots: Slot[] = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < days; i++) {
     const day = plus(start, i);
     for (const kind of ["matin", "soir"] as const) {
       const found = saved.find((s) => s.day === day && s.kind === kind);
@@ -133,4 +138,15 @@ export function mergeBatch(
   if (changes.size > 28)
     throw new Error("Un lot peut contenir jusqu’à 28 créneaux.");
   return [...changes.values()].sort((a, b) => key(a).localeCompare(key(b)));
+}
+
+export function periodDays(start: string, end: string) {
+  const valid = (s: string) =>
+    typeof s === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+    !Number.isNaN(Date.parse(s)) &&
+    new Date(s).toISOString().slice(0, 10) === s;
+  if (!valid(start) || !valid(end)) return 0;
+  const n = 1 + (Date.parse(end) - Date.parse(start)) / 86400000;
+  return n >= 1 && n <= 183 ? n : 0;
 }

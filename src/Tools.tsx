@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, Trash2, Volume2 } from "lucide-react";
+import { Mic, Trash2, Volume2, Square } from "lucide-react";
 import { api, edge, value, type Data } from "./data";
 import { label, today, type Slot } from "./planning";
 type Common = {
@@ -185,6 +185,39 @@ export function Discussion({
       revision: number;
     } | null>(null);
   const [preference, setPreference] = useState<string | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
+  const voice = useRef<SpeechSynthesisUtterance | null>(null);
+  function stopReading() {
+    if (!voice.current) return;
+    voice.current = null;
+    speechSynthesis.cancel();
+  }
+  function toggleReading(id: string, body: string) {
+    stopReading();
+    if (reading === id) {
+      setReading(null);
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(body);
+    utterance.lang = "fr-FR";
+    const finish = () => {
+      if (voice.current === utterance) {
+        voice.current = null;
+        setReading(null);
+      }
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    voice.current = utterance;
+    setReading(id);
+    speechSynthesis.speak(utterance);
+  }
+  useEffect(() => {
+    if (reading && !data.messages.some((m) => m.id === reading)) {
+      stopReading();
+      setReading(null);
+    }
+  }, [reading, data.messages]);
   const recorder = useRef<MediaRecorder | null>(null),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     mounted = useRef(true);
@@ -192,6 +225,7 @@ export function Discussion({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      stopReading();
       clearTimeout(timer.current);
       const r = recorder.current;
       if (r && r.state !== "inactive") r.stop();
@@ -283,14 +317,22 @@ export function Discussion({
               {m.assistant && "speechSynthesis" in window && (
                 <button
                   className="icon"
-                  aria-label="Écouter la réponse"
-                  onClick={() => {
-                    const u = new SpeechSynthesisUtterance(m.body);
-                    u.lang = "fr-FR";
-                    speechSynthesis.speak(u);
-                  }}
+                  aria-label={
+                    reading === m.id ? "Arrêter la lecture" : "Lire la réponse"
+                  }
+                  onClick={() => toggleReading(m.id, m.body)}
                 >
-                  <Volume2 size={16} />
+                  {reading === m.id ? (
+                    <>
+                      <Square size={16} />
+                      Arrêter
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 size={16} />
+                      Lire
+                    </>
+                  )}
                 </button>
               )}
               {m.seat === seat && (
@@ -330,7 +372,7 @@ export function Discussion({
       )}
       {suggest && (
         <button onClick={() => prepare(suggest.changes, suggest.revision)}>
-          Examiner l’échange proposé
+          Examiner le lot proposé
         </button>
       )}
       <label>

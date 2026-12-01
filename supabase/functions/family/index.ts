@@ -96,7 +96,7 @@ Deno.serve(async (req) => {
         data = await saveCalendar(seat, p.personal, p.shared);
         break;
       case "busy":
-        data = await availability(p.start);
+        data = await availability(p.start, p.end);
         break;
       case "retry":
         checked(

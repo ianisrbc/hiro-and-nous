@@ -191,3 +191,84 @@ Deno.test(
 globalThis.addEventListener("unload", () => {
   globalThis.fetch = original;
 });
+
+Deno.test(
+  "une année en réponse reprend la réservation récurrente hors quinzaine",
+  async () => {
+    const writes: string[] = [];
+    handler = (url, method, body) => {
+      const path = url.pathname.split("/").pop();
+      if (url.hostname === "api.groq.com") {
+        const messages = JSON.parse(String(body)).messages;
+        assert.deepEqual(
+          messages.slice(-3).map((m: { content: string }) => m.content),
+          [
+            "Tous les mercredis soir en avril et mai inclus",
+            "De quelle année ?",
+            "2028",
+          ],
+        );
+        return Response.json({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  {
+                    function: {
+                      name: "reserve_recurring",
+                      arguments: JSON.stringify({
+                        first: "2028-04-01",
+                        last: "2028-05-31",
+                        weekday: 3,
+                        kind: "soir",
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      if (path === "settings")
+        return Response.json({
+          days: [1, 2, 3, 4, 5],
+          matin: "08:00",
+          soir: "17:00",
+          minutes: 15,
+          revision: 0,
+        });
+      if (path === "slots")
+        return Response.json([
+          { day: "2028-05-31", kind: "soir", version: 1, owner: -1 },
+        ]);
+      if (path === "connections") return Response.json(null);
+      if (path === "messages" && method === "GET")
+        return Response.json([
+          { assistant: false, body: "2028" },
+          { assistant: true, body: "De quelle année ?" },
+          {
+            assistant: false,
+            body: "Tous les mercredis soir en avril et mai inclus",
+          },
+        ]);
+      if (method === "POST") writes.push(String(path));
+      return Response.json([]);
+    };
+    const r = await assistant(1, "2028", "2026-11-30");
+    assert.deepEqual(
+      r.changes.map((c) => c.day),
+      [
+        "2028-04-05",
+        "2028-04-12",
+        "2028-04-19",
+        "2028-04-26",
+        "2028-05-03",
+        "2028-05-10",
+        "2028-05-17",
+        "2028-05-24",
+      ],
+    );
+    assert.deepEqual(writes, ["messages"]);
+  },
+);

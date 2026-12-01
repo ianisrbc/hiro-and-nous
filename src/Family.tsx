@@ -27,6 +27,7 @@ import {
   plus,
   label,
   windowSlots,
+  periodDays,
   mergeBatch,
   key,
   balance,
@@ -191,16 +192,25 @@ export function Family({ uid }: { uid: string }) {
     }
   }
   const pending = data.proposals.filter((p) => p.status === "en attente");
-  async function verify(day: string) {
+  async function verify(changes: Slot[]) {
+    const days = changes.map((c) => c.day).sort();
     try {
       return (
-        await edge<{ warnings: string[] }>({ action: "busy", start: day })
+        await edge<{ warnings: string[] }>({
+          action: "busy",
+          start: days[0],
+          end: days.at(-1),
+        })
       ).warnings;
     } catch {
       return ["Disponibilités Google inconnues. Vérifiez ensemble ce créneau."];
     }
   }
-  function prepare(changes: Slot[], revision = data!.settings.revision) {
+  function prepare(
+    changes: Slot[],
+    revision = data!.settings.revision,
+    baseline = committed,
+  ) {
     setEdit(null);
     if (!changes.length) {
       error("Aucun changement à proposer pour cette période.");
@@ -211,10 +221,10 @@ export function Family({ uid }: { uid: string }) {
         throw new Error(
           "Les paramètres ont changé. Videz le brouillon avant de recommencer.",
         );
-      const merged = mergeBatch(draft?.changes ?? [], changes, committed);
-      if (merged.length && merged.at(-1)!.day > plus(merged[0].day, 13))
+      const merged = mergeBatch(draft?.changes ?? [], changes, baseline);
+      if (merged.length && merged.at(-1)!.day > plus(merged[0].day, 182))
         throw new Error(
-          "Regroupez les changements sur une même période de deux semaines.",
+          "Regroupez les changements sur une période de six mois maximum.",
         );
       setDraft(
         merged.length
@@ -227,7 +237,10 @@ export function Family({ uid }: { uid: string }) {
           : null,
       );
       error("");
-      if (page !== "planning") location.hash = "planning";
+      if (page !== "planning") {
+        setAnchor(monday(changes[0].day));
+        location.hash = "planning";
+      }
     } catch (e) {
       error((e as Error).message);
     }
@@ -239,7 +252,7 @@ export function Family({ uid }: { uid: string }) {
   }
   async function decide(p: Proposal, accept: boolean) {
     if (accept) {
-      const warnings = await verify(p.changes.map((c) => c.day).sort()[0]);
+      const warnings = await verify(p.changes);
       if (
         warnings.length &&
         !window.confirm(
@@ -272,7 +285,22 @@ export function Family({ uid }: { uid: string }) {
       throw new Error("Terminez d’abord votre brouillon dans Planning.");
     const first = p.changes.map((c) => c.day).sort()[0];
     const current = await load(first);
-    const saved = windowSlots(first, current.settings, current.slots);
+    const last = p.changes
+      .map((c) => c.day)
+      .sort()
+      .at(-1)!;
+    const saved = windowSlots(
+      first,
+      current.settings,
+      value(
+        await api()
+          .from("slots")
+          .select("*")
+          .gte("day", first)
+          .lte("day", last),
+      ) ?? [],
+      periodDays(first, last),
+    );
     const changes: Slot[] = [];
     for (const c of p.changes) {
       const live = saved.find((s) => key(s) === key(c));
@@ -567,7 +595,7 @@ export function Family({ uid }: { uid: string }) {
                   disabled={busy}
                   onClick={() =>
                     act(async () => {
-                      const warnings = await verify(draft.changes[0].day);
+                      const warnings = await verify(draft.changes);
                       setDraft({ ...draft, warnings });
                       setReview(true);
                     })
@@ -604,7 +632,20 @@ export function Family({ uid }: { uid: string }) {
             start={start}
             act={act}
             name={name}
-            prepare={prepare}
+            prepare={(changes, rev) =>
+              act(async () => {
+                const days = changes.map((c) => c.day).sort();
+                const baseline =
+                  value(
+                    await api()
+                      .from("slots")
+                      .select("*")
+                      .gte("day", days[0])
+                      .lte("day", days.at(-1)!),
+                  ) ?? [];
+                prepare(changes, rev, baseline);
+              })
+            }
           />
         )}
         {page === "parametres" && (
