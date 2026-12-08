@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { plus, type Rule, type Slot, type Settings } from "./planning";
-import type { Todo } from "./todos";
+import type { Todo } from "./todoModel";
 export const client =
   import.meta.env.VITE_SUPABASE_URL &&
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY

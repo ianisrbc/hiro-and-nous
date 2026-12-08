@@ -13,7 +13,7 @@ import {
   type Filter,
   type Who,
   type Todo,
-} from "./todos";
+} from "./todoModel";
 type Props = {
   data: Data;
   seat: number;

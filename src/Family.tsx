@@ -39,7 +39,7 @@ import {
 import { instant } from "../supabase/functions/_shared/event";
 import { Agenda, Preferences } from "./Tools";
 import { Todos } from "./Todos";
-import { urgent } from "./todos";
+import { urgent } from "./todoModel";
 const pages = [
   ["accueil", "Accueil", House],
   ["planning", "Planning", CalendarDays],

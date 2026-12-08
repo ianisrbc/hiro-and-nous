@@ -8,7 +8,7 @@ import {
   quickParse,
   urgent,
   type Todo,
-} from "../src/todos";
+} from "../src/todoModel";
 const todo = (over: Partial<Todo>): Todo => ({
   id: Math.random().toString(),
   title: "Tâche",
