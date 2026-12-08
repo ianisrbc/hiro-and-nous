@@ -106,53 +106,6 @@ for (const direct of [false, true])
     },
   );
 
-test("arrêter la voix puis quitter la discussion interrompt la lecture", async ({
-  page,
-}) => {
-  const uid = await signInFixture(page);
-  await page.addInitScript(() =>
-    Object.defineProperty(window, "speechSynthesis", {
-      value: {
-        speak() {
-          document.body.dataset.speaking = "yes";
-        },
-        cancel() {
-          document.body.dataset.speaking = "no";
-        },
-      },
-    }),
-  );
-  await page.route("https://fixture.supabase.co/**", async (r) => {
-    const tables: Record<string, unknown> = {
-      join_family: 1,
-      planning_context: { initialized: true },
-      members: [{ uid, seat: 1, name: "Camille" }],
-      settings: {
-        revision: 0,
-        days: [1],
-        matin: "08:00",
-        soir: "17:00",
-        minutes: 15,
-      },
-      messages: [
-        { id: "fixture", seat: 1, assistant: true, body: "Réponse fictive." },
-      ],
-    };
-    await r.fulfill({
-      json: tables[new URL(r.request().url()).pathname.split("/").pop()!] ?? [],
-    });
-  });
-  await page.goto("/#discussion");
-  const read = page.getByRole("button", { name: "Lire la réponse" });
-  await read.click();
-  await expect(page.locator("body")).toHaveAttribute("data-speaking", "yes");
-  await page.getByRole("button", { name: "Arrêter la lecture" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-speaking", "no");
-  await read.click();
-  await page.getByRole("link", { name: "Planning", exact: true }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-speaking", "no");
-});
-
 test("todo commune : ajouter avec un tag, filtrer et cocher", async ({
   page,
 }) => {

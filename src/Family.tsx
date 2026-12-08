@@ -8,7 +8,6 @@ import {
 import {
   CalendarDays,
   House,
-  MessagesSquare,
   Settings2,
   CalendarHeart,
   Sun,
@@ -38,7 +37,7 @@ import {
   type Owner,
 } from "./planning";
 import { instant } from "../supabase/functions/_shared/event";
-import { Agenda, Discussion, Preferences } from "./Tools";
+import { Agenda, Preferences } from "./Tools";
 import { Todos } from "./Todos";
 import { urgent } from "./todos";
 const pages = [
@@ -46,7 +45,6 @@ const pages = [
   ["planning", "Planning", CalendarDays],
   ["todo", "À faire", ListTodo],
   ["agendas", "Agendas", CalendarHeart],
-  ["discussion", "Discussion", MessagesSquare],
   ["parametres", "Paramètres", Settings2],
 ] as const;
 export const title = (s: Pick<Slot, "kind">) =>
@@ -136,11 +134,6 @@ export function Family({ uid }: { uid: string }) {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "notifications" },
-        refresh,
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
         refresh,
       )
       .on(
@@ -659,29 +652,6 @@ export function Family({ uid }: { uid: string }) {
           <Todos data={data} seat={seat} act={act} name={name} />
         )}
         {page === "agendas" && <Agenda data={data} start={start} act={act} />}
-        {page === "discussion" && (
-          <Discussion
-            data={data}
-            seat={seat}
-            start={start}
-            act={act}
-            name={name}
-            prepare={(changes, rev) =>
-              act(async () => {
-                const days = changes.map((c) => c.day).sort();
-                const baseline =
-                  value(
-                    await api()
-                      .from("slots")
-                      .select("*")
-                      .gte("day", days[0])
-                      .lte("day", days.at(-1)!),
-                  ) ?? [];
-                prepare(changes, rev, baseline);
-              })
-            }
-          />
-        )}
         {page === "parametres" && (
           <Preferences data={data} seat={seat} act={act} />
         )}

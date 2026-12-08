@@ -38,7 +38,7 @@ Ouvrir le site en HTTPS avec chacun des deux comptes. Dans Agendas, connecter Go
 
 La durée initiale d’un trajet est de 15 minutes, modifiable dans Paramètres. Un créneau fermé ou non attribué est explicite. Le changement de semaine conserve les affectations enregistrées. Les règles récurrentes et les indisponibilités datées prennent effet à la saisie. Les plages Calendar ont une fraîcheur de 15 minutes. Une panne externe laisse la saisie manuelle accessible. Une modification des horaires invalide les propositions antérieures et remet les événements en file.
 
-Sur iPhone, ouvrir dans Safari puis Partager → Sur l’écran d’accueil. Tester le retour après OAuth, la dictée (une minute maximum), la correction de la transcription, la lecture vocale et le redémarrage hors ligne. Le cache contient uniquement les fichiers publics de l’application. Les notifications de cette version sont affichées dans l’application. L’audio transite en mémoire vers Groq. Les messages et les préférences peuvent être supprimés par leur auteur.
+Sur iPhone, ouvrir dans Safari puis Partager → Sur l’écran d’accueil. Tester le retour après OAuth et le redémarrage hors ligne. Le cache contient uniquement les fichiers publics de l’application. Les notifications de cette version sont affichées dans l’application. Les préférences peuvent être supprimées par leur auteur. L’onglet Discussion (assistant et dictée) a été retiré de l’interface ; les fonctions Edge correspondantes restent en place.
 
 ## Exploitation et retour arrière
 
