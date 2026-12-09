@@ -9,6 +9,8 @@ export type Todo = {
   created_at: string;
   done_at: string | null;
   done_by: number | null;
+  repeat?: "semaine" | "mois" | null;
+  rotate?: boolean;
 };
 /** Qui : toutes, une place précise, ou les tâches communes (non attribuées). */
 export type Who = "toutes" | "communes" | number;

@@ -47,7 +47,9 @@ test("todo commune : accès du foyer, auteur, cochage et notification", async ()
       db.exec("insert into todos(title,tags) values('x','{a,a}')"),
     );
     await assert.rejects(db.exec("insert into todos(title) values('   ')"));
-    // Notification quand on confie une tâche à l'autre parent.
+    // Notification quand on confie une tâche à l'autre parent : seul Sacha la voit.
+    assert.equal((await db.query("select from notifications")).rows.length, 0);
+    await login(1);
     const notes = (
       await db.query<{ body: string }>("select body from notifications")
     ).rows.map((n) => n.body);

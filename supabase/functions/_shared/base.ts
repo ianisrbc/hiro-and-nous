@@ -33,7 +33,14 @@ export async function identity(req: Request) {
     await db.from("members").select("seat").eq("uid", user.id).maybeSingle(),
   );
   if (!member) throw new Fault(403, "Invitation requise");
-  return { seat: Number(member.seat), uid: user.id };
+  return { seat: Number(member.seat), uid: user.id, token };
+}
+/** Client soumis aux droits du parent connecté (RLS, auteur imposé par la base). */
+export function asUser(token: string) {
+  return createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"), {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: "Bearer " + token } },
+  });
 }
 export const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 export const un64 = (s: string) =>

@@ -189,3 +189,281 @@ test("todo commune : ajouter avec un tag, filtrer et cocher", async ({
     ),
   ).toBe(true);
 });
+
+async function household(
+  page: Page,
+  uid: string,
+  extra: Record<string, unknown>,
+  writes: { path: string; method: string; body: unknown; url: string }[],
+  family: (body: Record<string, unknown>) => unknown = () => ({
+    warnings: [],
+  }),
+) {
+  await page.route("https://fixture.supabase.co/**", async (r) => {
+    const url = new URL(r.request().url());
+    const path = url.pathname.split("/").pop()!;
+    const method = r.request().method();
+    const tables: Record<string, unknown> = {
+      join_family: 1,
+      planning_context: { initialized: true },
+      members: [
+        { uid, seat: 1, name: "Camille" },
+        { uid: "autre", seat: 2, name: "Sacha" },
+      ],
+      settings: {
+        revision: 0,
+        days: [1, 2, 3, 4, 5, 6, 7],
+        matin: "08:00",
+        soir: "17:00",
+        minutes: 15,
+      },
+      ...extra,
+    };
+    if (path === "family") {
+      const body = r.request().postDataJSON();
+      writes.push({ path, method, body, url: url.href });
+      return r.fulfill({ json: family(body) });
+    }
+    const reads = ["join_family", "planning_context"];
+    if (method !== "GET" && method !== "HEAD" && !reads.includes(path)) {
+      writes.push({
+        path,
+        method,
+        body: r.request().postDataJSON(),
+        url: url.href,
+      });
+      return r.fulfill({
+        status: 201,
+        json: path === "decide" ? "appliquée" : [],
+      });
+    }
+    await r.fulfill({ json: tables[path] ?? [] });
+  });
+}
+
+test("navigation à cinq onglets et paramètres derrière l’avatar", async ({
+  page,
+}) => {
+  const uid = await signInFixture(page);
+  await household(page, uid, {}, []);
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Navigation principale" });
+  for (const tab of ["Accueil", "Planning", "À faire", "Courses", "Infos"])
+    await expect(nav.getByRole("link", { name: tab })).toBeVisible();
+  await expect(nav.getByRole("link")).toHaveCount(5);
+  await page.getByRole("button", { name: "Ouvrir les paramètres" }).click();
+  await expect(page.getByRole("heading", { name: "Paramètres" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Notifications" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Agendas Google" }),
+  ).toBeVisible();
+  await page.goto("/#agendas");
+  await expect(page.getByRole("heading", { name: "Paramètres" })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("courses : ajout rangé par rayon, article fréquent et achat", async ({
+  page,
+}) => {
+  const uid = await signInFixture(page);
+  const writes: { path: string; method: string; body: unknown; url: string }[] =
+    [];
+  const g = (id: string, name: string, aisle: string, done: string | null) => ({
+    id,
+    name,
+    qty: null,
+    aisle,
+    created_by: 2,
+    created_at: "2026-12-01T10:00:00Z",
+    done_at: done,
+    done_by: done ? 2 : null,
+  });
+  const old = "2026-11-01T10:00:00Z";
+  await household(
+    page,
+    uid,
+    {
+      groceries: [
+        g("a", "Lait", "frais", null),
+        g("b", "Couches", "bebe", old),
+        g("c", "Couches", "bebe", old),
+      ],
+    },
+    writes,
+  );
+  await page.goto("/#courses");
+  await expect(page.getByRole("heading", { name: /Frais/ })).toBeVisible();
+  await page.getByPlaceholder(/Ajouter un article/).fill("6 œufs");
+  await page.getByRole("button", { name: "Ajouter l’article" }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({
+    path: "groceries",
+    method: "POST",
+    body: { name: "œufs", qty: "6", aisle: "frais" },
+  });
+  await page.getByRole("button", { name: "+ Couches" }).click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].body).toMatchObject({ name: "Couches", aisle: "bebe" });
+  await page.getByRole("checkbox", { name: "Acheté : Lait" }).click();
+  await expect.poll(() => writes.length).toBe(3);
+  expect(writes[2]).toMatchObject({ path: "groceries", method: "PATCH" });
+  expect(writes[2].url).toContain("id=eq.a");
+});
+
+test("demande express : l’autre parent accepte depuis l’accueil", async ({
+  page,
+}) => {
+  const uid = await signInFixture(page);
+  const writes: { path: string; method: string; body: unknown; url: string }[] =
+    [];
+  const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("sv-SE", {
+    timeZone: "Europe/Paris",
+  });
+  await household(
+    page,
+    uid,
+    {
+      slots: [
+        { day: tomorrow, kind: "matin", owner: 2, version: 3 },
+        { day: tomorrow, kind: "soir", owner: 1, version: 1 },
+      ],
+      proposals: [
+        {
+          id: "p1",
+          author: 2,
+          kind: "express",
+          status: "en attente",
+          note: "Réunion tôt",
+          expires_at: new Date(Date.now() + 86400000).toISOString(),
+          revision: 0,
+          created_at: new Date().toISOString(),
+          changes: [{ day: tomorrow, kind: "matin", owner: 1, version: 3 }],
+        },
+      ],
+    },
+    writes,
+  );
+  await page.goto("/");
+  const card = page.getByRole("alert").filter({ hasText: "Sacha ne peut pas" });
+  await expect(card).toContainText("Réunion tôt");
+  await card.getByRole("button", { name: "Je m’en occupe" }).click();
+  await expect
+    .poll(() => writes.find((w) => w.path === "decide")?.body)
+    .toEqual({ pid: "p1", accept: true });
+  // Mon propre créneau de demain propose « Je ne peux pas ».
+  await page
+    .getByRole("button", { name: /Je ne peux pas · Récupération demain/ })
+    .click();
+  await page.getByLabel("Message (facultatif)").fill("Train en retard");
+  await page.getByRole("button", { name: "Demander à Sacha" }).click();
+  await expect
+    .poll(() => writes.find((w) => w.path === "ask_cover")?.body)
+    .toEqual({ d: tomorrow, k: "soir", note: "Train en retard" });
+});
+
+test("assistant vocal : demande écrite, réponse lue et annulation", async ({
+  page,
+}) => {
+  const uid = await signInFixture(page);
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.defineProperty(window, "spoken", { value: spoken });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        cancel() {},
+        speak(u: { text: string }) {
+          spoken.push(u.text);
+        },
+      },
+    });
+  });
+  const writes: { path: string; method: string; body: unknown; url: string }[] =
+    [];
+  await household(page, uid, {}, writes, (body) =>
+    body.action === "voice"
+      ? {
+          reply: "J’ai ajouté des œufs à la liste.",
+          done: ["Ajouté : œufs"],
+          undo: [{ table: "groceries", id: "g1", op: "delete" }],
+        }
+      : { warnings: [] },
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Parler à l’assistant" }).click();
+  await page
+    .getByPlaceholder("Ou écrivez votre demande")
+    .fill("Ajoute des œufs");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  await expect(
+    page.getByText("J’ai ajouté des œufs à la liste."),
+  ).toBeVisible();
+  expect(writes.find((w) => w.path === "family")?.body).toEqual({
+    action: "voice",
+    text: "Ajoute des œufs",
+  });
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { spoken: string[] }).spoken,
+    ),
+  ).toEqual(["J’ai ajouté des œufs à la liste."]);
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect
+    .poll(() => writes.find((w) => w.path === "groceries")?.method)
+    .toBe("DELETE");
+  await expect(page.getByText("Annulé.")).toBeVisible();
+});
+
+test("infos : fiche de Hiro, codes masqués et papiers", async ({ page }) => {
+  const uid = await signInFixture(page);
+  const writes: { path: string; method: string; body: unknown; url: string }[] =
+    [];
+  await household(
+    page,
+    uid,
+    {
+      infos: [
+        {
+          id: "i1",
+          section: "contacts",
+          label: "Pédiatre",
+          value: "Dr Martin",
+          phone: "01 23 45 67 89",
+          position: 0,
+          updated_by: 2,
+          updated_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+      codes: [
+        {
+          id: "c1",
+          label: "Porte de l’immeuble",
+          updated_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+    },
+    writes,
+    (body) => (body.action === "code" ? { value: "4521B" } : { warnings: [] }),
+  );
+  await page.goto("/#infos");
+  await expect(
+    page.getByRole("link", { name: "Appeler Pédiatre" }),
+  ).toHaveAttribute("href", "tel:0123456789");
+  await page.getByRole("button", { name: "Maison et papiers" }).click();
+  await expect(page.getByText("••••••")).toBeVisible();
+  await expect(page.getByText("4521B")).toBeHidden();
+  await page
+    .getByRole("button", { name: "Afficher Porte de l’immeuble" })
+    .click();
+  await expect(page.getByText("4521B")).toBeVisible();
+  expect(writes.find((w) => w.path === "family")?.body).toEqual({
+    action: "code",
+    op: "reveal",
+    id: "c1",
+  });
+});
