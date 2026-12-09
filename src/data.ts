@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { plus, type Rule, type Slot, type Settings } from "./planning";
+import type { Todo } from "./todoModel";
 export const client =
   import.meta.env.VITE_SUPABASE_URL &&
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -55,6 +56,7 @@ export type Data = {
   notes: { id: string; body: string }[];
   jobs: { status: string; day: string; kind: string }[];
   busy: { starts: string; ends: string; seat: number; expires: string }[];
+  todos: Todo[];
 };
 export async function load(start: string): Promise<Data> {
   const db = api(),
@@ -72,6 +74,7 @@ export async function load(start: string): Promise<Data> {
     notes,
     jobs,
     busy,
+    todos,
   ] = await Promise.all([
     db.from("members").select("*").order("seat"),
     db.rpc("planning_context"),
@@ -105,6 +108,15 @@ export async function load(start: string): Promise<Data> {
       .gte("day", start)
       .lte("day", end),
     db.from("busy").select("*").gt("expires", new Date().toISOString()),
+    db
+      .from("todos")
+      .select("*")
+      .or(
+        "done_at.is.null,done_at.gte." +
+          new Date(Date.now() - 30 * 86400000).toISOString(),
+      )
+      .order("created_at")
+      .limit(500),
   ]);
   const people = value(members) ?? [];
   if (!people.length)
@@ -128,5 +140,6 @@ export async function load(start: string): Promise<Data> {
     notes: value(notes) ?? [],
     jobs: value(jobs) ?? [],
     busy: value(busy) ?? [],
+    todos: value(todos) ?? [],
   };
 }

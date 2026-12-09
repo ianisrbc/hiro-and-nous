@@ -106,49 +106,86 @@ for (const direct of [false, true])
     },
   );
 
-test("arrêter la voix puis quitter la discussion interrompt la lecture", async ({
+test("todo commune : ajouter avec un tag, filtrer et cocher", async ({
   page,
 }) => {
   const uid = await signInFixture(page);
-  await page.addInitScript(() =>
-    Object.defineProperty(window, "speechSynthesis", {
-      value: {
-        speak() {
-          document.body.dataset.speaking = "yes";
-        },
-        cancel() {
-          document.body.dataset.speaking = "no";
-        },
-      },
-    }),
-  );
+  const writes: { method: string; body: unknown }[] = [];
+  const todo = (over: Record<string, unknown>) => ({
+    id: "t" + Math.random(),
+    notes: null,
+    due: null,
+    assignee: null,
+    tags: [],
+    created_by: 2,
+    created_at: "2026-12-01T10:00:00Z",
+    done_at: null,
+    done_by: null,
+    ...over,
+  });
+  const todos = [
+    todo({ id: "doudou", title: "Laver le doudou", tags: ["crèche"] }),
+    todo({ title: "Appeler la mutuelle", assignee: 2, tags: ["papiers"] }),
+  ];
   await page.route("https://fixture.supabase.co/**", async (r) => {
+    const path = new URL(r.request().url()).pathname.split("/").pop()!;
     const tables: Record<string, unknown> = {
       join_family: 1,
       planning_context: { initialized: true },
-      members: [{ uid, seat: 1, name: "Camille" }],
+      members: [
+        { uid, seat: 1, name: "Camille" },
+        { uid: "autre", seat: 2, name: "Sacha" },
+      ],
       settings: {
         revision: 0,
-        days: [1],
+        days: [1, 2, 3, 4, 5],
         matin: "08:00",
         soir: "17:00",
         minutes: 15,
       },
-      messages: [
-        { id: "fixture", seat: 1, assistant: true, body: "Réponse fictive." },
-      ],
+      todos,
     };
-    await r.fulfill({
-      json: tables[new URL(r.request().url()).pathname.split("/").pop()!] ?? [],
-    });
+    if (path === "todos" && r.request().method() !== "GET") {
+      const body = r.request().postDataJSON();
+      writes.push({ method: r.request().method(), body });
+      const id = new URL(r.request().url()).searchParams.get("id");
+      const target = todos.find((t) => "eq." + t.id === id);
+      if (target) Object.assign(target, body, { done_by: 1 });
+      return r.fulfill({ status: 201, json: [] });
+    }
+    await r.fulfill({ json: tables[path] ?? [] });
   });
-  await page.goto("/#discussion");
-  const read = page.getByRole("button", { name: "Lire la réponse" });
-  await read.click();
-  await expect(page.locator("body")).toHaveAttribute("data-speaking", "yes");
-  await page.getByRole("button", { name: "Arrêter la lecture" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-speaking", "no");
-  await read.click();
-  await page.getByRole("link", { name: "Planning", exact: true }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-speaking", "no");
+  await page.goto("/#todo");
+  await expect(page.getByRole("heading", { name: "À faire" })).toBeVisible();
+  await expect(page.getByText("Laver le doudou")).toBeVisible();
+  await page.getByRole("button", { name: "#crèche" }).first().click();
+  await expect(page.getByText("Appeler la mutuelle")).toBeHidden();
+  await page
+    .getByPlaceholder(/Nouvelle tâche/)
+    .fill("Étiqueter les vêtements #linge");
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({
+    method: "POST",
+    body: {
+      title: "Étiqueter les vêtements",
+      tags: ["linge", "crèche"],
+      assignee: null,
+    },
+  });
+  await page
+    .getByRole("checkbox", { name: "Marquer comme faite « Laver le doudou »" })
+    .click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].method).toBe("PATCH");
+  await expect(page.getByText("Laver le doudou")).toBeHidden();
+  await page.getByText(/Afficher les tâches faites/).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Rouvrir « Laver le doudou »" }),
+  ).toBeChecked();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });

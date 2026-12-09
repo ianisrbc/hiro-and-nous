@@ -8,7 +8,6 @@ import {
 import {
   CalendarDays,
   House,
-  MessagesSquare,
   Settings2,
   CalendarHeart,
   Sun,
@@ -17,6 +16,7 @@ import {
   ChevronLeft,
   X,
   Menu,
+  ListTodo,
 } from "lucide-react";
 import { PlanningGrid } from "./PlanningGrid";
 import { Brand } from "./main";
@@ -37,12 +37,14 @@ import {
   type Owner,
 } from "./planning";
 import { instant } from "../supabase/functions/_shared/event";
-import { Agenda, Discussion, Preferences } from "./Tools";
+import { Agenda, Preferences } from "./Tools";
+import { Todos } from "./Todos";
+import { urgent } from "./todoModel";
 const pages = [
   ["accueil", "Accueil", House],
   ["planning", "Planning", CalendarDays],
+  ["todo", "À faire", ListTodo],
   ["agendas", "Agendas", CalendarHeart],
-  ["discussion", "Discussion", MessagesSquare],
   ["parametres", "Paramètres", Settings2],
 ] as const;
 export const title = (s: Pick<Slot, "kind">) =>
@@ -136,7 +138,7 @@ export function Family({ uid }: { uid: string }) {
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
+        { event: "*", schema: "public", table: "todos" },
         refresh,
       )
       .subscribe();
@@ -400,6 +402,10 @@ export function Family({ uid }: { uid: string }) {
       instant(s.day, data.settings[s.kind]) > Date.now(),
   );
   const sync = data.jobs.filter((j) => j.status !== "synchronisé");
+  const todoNow = urgent(data.todos, seat, today()),
+    todoOpen = data.todos.filter(
+      (t) => !t.done_at && (t.assignee === null || t.assignee === seat),
+    ).length;
   return (
     <div className="shell">
       <header>
@@ -474,6 +480,24 @@ export function Family({ uid }: { uid: string }) {
             {!slots.some((s) => s.day === today()) && (
               <p>Pas de crèche prévue aujourd’hui.</p>
             )}
+            <h2>
+              À faire <b className="count">{todoOpen}</b>
+            </h2>
+            {todoNow.slice(0, 5).map((t) => (
+              <p key={t.id} className="todo-home">
+                <span className={t.due! < today() ? "late" : undefined}>
+                  {t.due! < today() ? "En retard" : "Aujourd’hui"}
+                </span>{" "}
+                {t.title}
+              </p>
+            ))}
+            <a href="#todo">
+              {todoNow.length
+                ? "Voir toutes les tâches"
+                : todoOpen
+                  ? "Rien d’urgent · voir la liste"
+                  : "Ajouter une tâche commune"}
+            </a>
             <h2>
               Demandes en attente <b className="count">{pending.length}</b>
             </h2>
@@ -624,30 +648,10 @@ export function Family({ uid }: { uid: string }) {
             />
           </>
         )}
-        {page === "agendas" && <Agenda data={data} start={start} act={act} />}
-        {page === "discussion" && (
-          <Discussion
-            data={data}
-            seat={seat}
-            start={start}
-            act={act}
-            name={name}
-            prepare={(changes, rev) =>
-              act(async () => {
-                const days = changes.map((c) => c.day).sort();
-                const baseline =
-                  value(
-                    await api()
-                      .from("slots")
-                      .select("*")
-                      .gte("day", days[0])
-                      .lte("day", days.at(-1)!),
-                  ) ?? [];
-                prepare(changes, rev, baseline);
-              })
-            }
-          />
+        {page === "todo" && (
+          <Todos data={data} seat={seat} act={act} name={name} />
         )}
+        {page === "agendas" && <Agenda data={data} start={start} act={act} />}
         {page === "parametres" && (
           <Preferences data={data} seat={seat} act={act} />
         )}
