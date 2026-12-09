@@ -1,22 +1,18 @@
-import {
-  useState,
-  useEffect,
-  useCallback,
-  useRef,
-  type ReactNode,
-} from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   CalendarDays,
   House,
-  Settings2,
   CalendarHeart,
   Sun,
   Sunset,
   ChevronRight,
   ChevronLeft,
-  X,
   Menu,
   ListTodo,
+  ShoppingBasket,
+  BookHeart,
+  CalendarOff,
+  BellRing,
 } from "lucide-react";
 import { PlanningGrid } from "./PlanningGrid";
 import { Brand } from "./main";
@@ -37,49 +33,33 @@ import {
   type Owner,
 } from "./planning";
 import { instant } from "../supabase/functions/_shared/event";
-import { Agenda, Preferences } from "./Tools";
+import { Agenda, Notifications, Preferences } from "./Tools";
 import { Todos } from "./Todos";
 import { urgent } from "./todoModel";
+import { Courses } from "./Courses";
+import { Infos } from "./Infos";
+import { Assistant } from "./Assistant";
+import { ClosureSheet, ExpressSheet } from "./Requests";
+import { Sheet, title } from "./ui";
 const pages = [
   ["accueil", "Accueil", House],
   ["planning", "Planning", CalendarDays],
   ["todo", "À faire", ListTodo],
-  ["agendas", "Agendas", CalendarHeart],
-  ["parametres", "Paramètres", Settings2],
+  ["courses", "Courses", ShoppingBasket],
+  ["infos", "Infos", BookHeart],
 ] as const;
-export const title = (s: Pick<Slot, "kind">) =>
-  s.kind === "matin" ? "Dépôt" : "Récupération";
-export function Sheet({
-  children,
-  close,
-}: {
-  children: ReactNode;
-  close: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-  return (
-    <dialog ref={ref} onCancel={close}>
-      <button className="icon close" aria-label="Fermer" onClick={close}>
-        <X />
-      </button>
-      {children}
-    </dialog>
-  );
-}
+type Page = (typeof pages)[number][0] | "parametres";
 type Draft = {
   changes: Slot[];
   revision: number;
   warnings: string[];
   initial: boolean;
 };
-const route = () =>
-  pages.find((p) => p[0] === location.hash.slice(1).split("?")[0])?.[0] ??
-  "accueil";
+const route = (): Page => {
+  const hash = location.hash.slice(1).split(/[?/]/)[0];
+  if (hash === "parametres" || hash === "agendas") return "parametres";
+  return pages.find((p) => p[0] === hash)?.[0] ?? "accueil";
+};
 export function Family({ uid }: { uid: string }) {
   const [page, setPage] = useState(route),
     [anchor, setAnchor] = useState(monday(today())),
@@ -91,7 +71,10 @@ export function Family({ uid }: { uid: string }) {
     [edit, setEdit] = useState<Slot | null>(null),
     [swap, setSwap] = useState(""),
     [online, setOnline] = useState(navigator.onLine),
-    [more, showMore] = useState(false);
+    [more, showMore] = useState(false),
+    [closing, setClosing] = useState(false),
+    [express, setExpress] = useState<Slot | null>(null),
+    [seen, setSeen] = useState<string[]>([]);
   const start = page === "accueil" ? monday(today()) : anchor,
     seq = useRef(0);
   const refresh = useCallback(async () => {
@@ -109,6 +92,7 @@ export function Family({ uid }: { uid: string }) {
   useEffect(() => {
     const nav = () => {
       setPage(route());
+      setSeen([]);
       showMore(false);
       setReview(false);
       setEdit(null);
@@ -141,6 +125,11 @@ export function Family({ uid }: { uid: string }) {
         { event: "*", schema: "public", table: "todos" },
         refresh,
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "groceries" },
+        refresh,
+      )
       .subscribe();
     return () => {
       seq.current++;
@@ -150,6 +139,24 @@ export function Family({ uid }: { uid: string }) {
       void api().removeChannel(channel);
     };
   }, [refresh]);
+  const myUnread =
+    data?.notes
+      .filter((n) => !n.read_at && n.recipient != null)
+      .map((n) => n.id)
+      .join() ?? "";
+  useEffect(() => {
+    if (page !== "accueil" || !myUnread) return;
+    const ids = myUnread.split(",");
+    const t = setTimeout(() => {
+      setSeen((s) => [...new Set([...s, ...ids])]);
+      void api()
+        .from("notifications")
+        .update({ read_at: new Date().toISOString() })
+        .in("id", ids)
+        .then(() => {});
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [page, myUnread]);
   async function act(task: () => Promise<unknown>) {
     setBusy(true);
     error("");
@@ -193,7 +200,13 @@ export function Family({ uid }: { uid: string }) {
         rules.push({ seat: b.seat, day: s.day, weekday: null, kind: s.kind });
     }
   }
-  const pending = data.proposals.filter((p) => p.status === "en attente");
+  const live = (p: Proposal) =>
+    p.status === "en attente" &&
+    (!p.expires_at || Date.parse(p.expires_at) > Date.now());
+  const pending = data.proposals.filter(live),
+    urgentAsks = pending.filter(
+      (p) => p.kind === "express" && p.author !== seat,
+    );
   async function verify(changes: Slot[]) {
     const days = changes.map((c) => c.day).sort();
     try {
@@ -361,22 +374,38 @@ export function Family({ uid }: { uid: string }) {
     return list.map((p) => (
       <article className="request" key={p.id}>
         <strong>
-          {name(p.author)} · {p.status}
+          {name(p.author)} ·{" "}
+          {p.kind === "fermeture"
+            ? "Fermeture « " + p.label + " »"
+            : p.kind === "express"
+              ? "Demande express"
+              : "Lot"}{" "}
+          · {p.status === "en attente" && !live(p) ? "expirée" : p.status}
         </strong>
-        <ul>
-          {p.changes.map((c) => (
-            <li key={key(c)}>
-              {label(c.day, { day: "numeric", month: "short" })} · {title(c)} ·{" "}
-              {name(c.owner)}
-            </li>
-          ))}
-        </ul>
+        {p.kind === "fermeture" ? (
+          <p>
+            Crèche fermée du{" "}
+            {label(p.changes[0].day, { day: "numeric", month: "long" })} au{" "}
+            {label(p.changes.at(-1)!.day, { day: "numeric", month: "long" })} (
+            {p.changes.length} créneaux)
+          </p>
+        ) : (
+          <ul>
+            {p.changes.map((c) => (
+              <li key={key(c)}>
+                {label(c.day, { day: "numeric", month: "short" })} · {title(c)}{" "}
+                · {name(c.owner)}
+              </li>
+            ))}
+          </ul>
+        )}
+        {p.note && <p>« {p.note} »</p>}
         {p.status === "à recalculer" && (
           <button disabled={busy} onClick={() => act(() => rebuild(p))}>
             Recalculer le lot
           </button>
         )}
-        {p.status === "en attente" && (
+        {live(p) && (
           <div className="actions">
             {seat !== p.author && (
               <button
@@ -402,6 +431,20 @@ export function Family({ uid }: { uid: string }) {
       instant(s.day, data.settings[s.kind]) > Date.now(),
   );
   const sync = data.jobs.filter((j) => j.status !== "synchronisé");
+  const mine = slots.filter(
+      (s) =>
+        (s.day === today() || s.day === plus(today(), 1)) &&
+        s.owner === seat &&
+        instant(s.day, data.settings[s.kind]) > Date.now() &&
+        !pending.some(
+          (p) =>
+            p.kind === "express" && p.changes.some((c) => key(c) === key(s)),
+        ),
+    ),
+    unread = data.notes.filter(
+      (n) => n.recipient != null && (!n.read_at || seen.includes(n.id)),
+    ),
+    shopping = data.groceries.filter((g) => !g.done_at).length;
   const todoNow = urgent(data.todos, seat, today()),
     todoOpen = data.todos.filter(
       (t) => !t.done_at && (t.assignee === null || t.assignee === seat),
@@ -410,13 +453,16 @@ export function Family({ uid }: { uid: string }) {
     <div className="shell">
       <header>
         <Brand />
-        <button
-          className="profile"
-          aria-label="Ouvrir les paramètres"
-          onClick={() => (location.hash = "parametres")}
-        >
-          {name(seat).slice(0, 1)}
-        </button>
+        <div className="header-actions">
+          <Assistant refresh={refresh} />
+          <button
+            className="profile"
+            aria-label="Ouvrir les paramètres"
+            onClick={() => (location.hash = "parametres")}
+          >
+            {name(seat).slice(0, 1)}
+          </button>
+        </div>
       </header>
       <nav aria-label="Navigation principale">
         {pages.map(([id, text, Icon]) => (
@@ -451,11 +497,43 @@ export function Family({ uid }: { uid: string }) {
           <h1>
             {page === "accueil"
               ? "Bonjour, " + name(seat) + "."
-              : pages.find((p) => p[0] === page)?.[1]}
+              : page === "parametres"
+                ? "Paramètres"
+                : pages.find((p) => p[0] === page)?.[1]}
           </h1>
         </div>
         {page === "accueil" && (
           <>
+            {urgentAsks.map((p) => (
+              <section className="card urgent" key={p.id} role="alert">
+                <h2>
+                  <BellRing size={20} aria-hidden /> {name(p.author)} ne peut
+                  pas assurer
+                </h2>
+                {p.changes.map((c) => (
+                  <p key={key(c)}>
+                    {title(c)} {c.day === today() ? "aujourd’hui" : "demain"} à{" "}
+                    {data.settings[c.kind].slice(0, 5)}. Peux-tu le prendre ?
+                  </p>
+                ))}
+                {p.note && <p>« {p.note} »</p>}
+                <div className="actions">
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => act(() => decide(p, true))}
+                  >
+                    Je m’en occupe
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => act(() => decide(p, false))}
+                  >
+                    Je ne peux pas non plus
+                  </button>
+                </div>
+              </section>
+            ))}
             <section className="hero">
               <div>
                 <span className="eyebrow">Votre prochain créneau</span>
@@ -480,6 +558,28 @@ export function Family({ uid }: { uid: string }) {
             {!slots.some((s) => s.day === today()) && (
               <p>Pas de crèche prévue aujourd’hui.</p>
             )}
+            {mine.length > 0 && (
+              <div className="actions">
+                {mine.map((s) => (
+                  <button key={key(s)} onClick={() => setExpress(s)}>
+                    Je ne peux pas · {title(s)}{" "}
+                    {s.day === today() ? "aujourd’hui" : "demain"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {unread.length > 0 && (
+              <>
+                <h2>
+                  Nouveautés <b className="count">{unread.length}</b>
+                </h2>
+                {unread.map((n) => (
+                  <p key={n.id} className={"note " + (n.kind ?? "")}>
+                    {n.url ? <a href={n.url}>{n.body}</a> : n.body}
+                  </p>
+                ))}
+              </>
+            )}
             <h2>
               À faire <b className="count">{todoOpen}</b>
             </h2>
@@ -499,15 +599,27 @@ export function Family({ uid }: { uid: string }) {
                   : "Ajouter une tâche commune"}
             </a>
             <h2>
-              Demandes en attente <b className="count">{pending.length}</b>
+              Courses <b className="count">{shopping}</b>
             </h2>
-            {pending.length ? (
-              requests(pending)
+            <a href="#courses">
+              {shopping
+                ? shopping +
+                  " article" +
+                  (shopping > 1 ? "s" : "") +
+                  " à acheter"
+                : "Liste vide · ajouter un article"}
+            </a>
+            <h2>
+              Demandes en attente{" "}
+              <b className="count">{pending.length - urgentAsks.length}</b>
+            </h2>
+            {pending.length > urgentAsks.length ? (
+              requests(pending.filter((p) => !urgentAsks.includes(p)))
             ) : (
               <p>Aucune proposition à valider.</p>
             )}
             <h2>Synchronisation</h2>
-            <a href="#agendas">
+            <a href="#parametres">
               {sync.length
                 ? sync.length + " créneau(x) à synchroniser"
                 : "Consulter les agendas connectés"}
@@ -515,7 +627,20 @@ export function Family({ uid }: { uid: string }) {
             <details>
               <summary>Historique des changements</summary>
               {data.notes.map((n) => (
-                <p key={n.id}>{n.body}</p>
+                <p key={n.id}>
+                  {n.body}
+                  {n.created_at && (
+                    <small>
+                      {" "}
+                      ·{" "}
+                      {new Date(n.created_at).toLocaleDateString("fr-FR", {
+                        day: "numeric",
+                        month: "short",
+                        timeZone: "Europe/Paris",
+                      })}
+                    </small>
+                  )}
+                </p>
               ))}
               {requests(
                 data.proposals
@@ -577,6 +702,9 @@ export function Family({ uid }: { uid: string }) {
                 onClick={() => prepare(balance(slots, rules))}
               >
                 Équilibrer
+              </button>
+              <button onClick={() => setClosing(true)}>
+                <CalendarOff size={16} /> Fermer la crèche
               </button>
               <button aria-expanded={more} onClick={() => showMore(!more)}>
                 <Menu size={16} /> Options
@@ -651,9 +779,33 @@ export function Family({ uid }: { uid: string }) {
         {page === "todo" && (
           <Todos data={data} seat={seat} act={act} name={name} />
         )}
-        {page === "agendas" && <Agenda data={data} start={start} act={act} />}
+        {page === "courses" && (
+          <Courses
+            data={data}
+            seat={seat}
+            act={act}
+            name={name}
+            refresh={refresh}
+          />
+        )}
+        {page === "infos" && <Infos data={data} act={act} />}
         {page === "parametres" && (
-          <Preferences data={data} seat={seat} act={act} />
+          <>
+            <Notifications data={data} act={act} />
+            <h2>Agendas Google</h2>
+            <Agenda data={data} start={start} act={act} />
+            <Preferences data={data} seat={seat} act={act} />
+          </>
+        )}
+        {closing && <ClosureSheet act={act} close={() => setClosing(false)} />}
+        {express && (
+          <ExpressSheet
+            slot={express}
+            time={data.settings[express.kind]}
+            other={name(3 - seat)}
+            act={act}
+            close={() => setExpress(null)}
+          />
         )}
         {edit && (
           <Sheet close={() => setEdit(null)}>

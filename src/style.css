@@ -696,3 +696,86 @@ summary {
     font-size: 0.68rem;
   }
 }
+/* App du foyer : en-tête, demandes urgentes, courses, infos, assistant. */
+.header-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.profile.mic {
+  background: #2f4a3a;
+  color: #fff;
+  border-color: #2f4a3a;
+}
+.card.urgent {
+  border: 2px solid #c8643c;
+  background: #fff5ee;
+  margin-bottom: 1.2rem;
+}
+.card.urgent h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #8a3b1c;
+}
+.card {
+  padding: 1.1rem 1.2rem;
+  margin-bottom: 1rem;
+}
+.note {
+  border-left: 3px solid #b9c8ad;
+  padding-left: 0.7rem;
+}
+.note.urgent {
+  border-color: #c8643c;
+  font-weight: 600;
+}
+.note.document {
+  border-color: #d5a842;
+}
+.slot.info {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: #fff;
+  border: 1px solid #d8dfd3;
+  border-radius: 14px;
+  padding: 0.35rem 0.6rem;
+  margin: 0.4rem 0;
+}
+.slot.info .todo-body {
+  flex: 1;
+}
+.slot.info a.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.08em;
+}
+h2 .icon {
+  min-height: 32px;
+  padding: 0.2rem 0.4rem;
+  vertical-align: middle;
+}
+.record {
+  width: 100%;
+  min-height: 56px;
+  margin: 0.6rem 0;
+}
+.record.on {
+  background: #c8643c;
+  border-color: #c8643c;
+}
+dialog .todo-add {
+  margin: 0.4rem 0;
+}
+@media (max-width: 700px) {
+  nav a {
+    font-size: 0.7rem;
+    padding: 0.45rem 0.1rem;
+  }
+}

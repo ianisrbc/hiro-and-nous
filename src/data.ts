@@ -42,6 +42,50 @@ export type Proposal = {
   revision: number;
   status: string;
   created_at: string;
+  kind?: "lot" | "fermeture" | "express";
+  label?: string | null;
+  note?: string | null;
+  expires_at?: string | null;
+};
+export type Note = {
+  id: string;
+  body: string;
+  kind?: string;
+  url?: string | null;
+  recipient?: number | null;
+  read_at?: string | null;
+  created_at?: string;
+};
+export type Grocery = {
+  id: string;
+  name: string;
+  qty: string | null;
+  aisle: string;
+  created_by: number;
+  created_at: string;
+  done_at: string | null;
+  done_by: number | null;
+};
+export type Info = {
+  id: string;
+  section: "sante" | "tailles" | "contacts" | "maison";
+  label: string;
+  value: string;
+  phone: string | null;
+  position: number;
+  updated_by: number | null;
+  updated_at: string;
+};
+export type Code = { id: string; label: string; updated_at: string };
+export type Doc = {
+  id: string;
+  title: string;
+  path: string;
+  mime: string;
+  size: number;
+  expires: string | null;
+  created_by: number;
+  created_at: string;
 };
 export type Data = {
   initialized: boolean;
@@ -53,10 +97,15 @@ export type Data = {
   proposals: Proposal[];
   messages: { id: string; seat: number; assistant: boolean; body: string }[];
   prefs: { id: string; seat: number; body: string }[];
-  notes: { id: string; body: string }[];
+  notes: Note[];
   jobs: { status: string; day: string; kind: string }[];
   busy: { starts: string; ends: string; seat: number; expires: string }[];
   todos: Todo[];
+  groceries: Grocery[];
+  infos: Info[];
+  codes: Code[];
+  documents: Doc[];
+  muted: string[];
 };
 export async function load(start: string): Promise<Data> {
   const db = api(),
@@ -75,6 +124,11 @@ export async function load(start: string): Promise<Data> {
     jobs,
     busy,
     todos,
+    groceries,
+    infos,
+    codes,
+    documents,
+    prefsPush,
   ] = await Promise.all([
     db.from("members").select("*").order("seat"),
     db.rpc("planning_context"),
@@ -101,7 +155,7 @@ export async function load(start: string): Promise<Data> {
       .from("notifications")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(10),
+      .limit(30),
     db
       .from("sync_jobs")
       .select("day,kind,status")
@@ -117,6 +171,19 @@ export async function load(start: string): Promise<Data> {
       )
       .order("created_at")
       .limit(500),
+    db
+      .from("groceries")
+      .select("*")
+      .or(
+        "done_at.is.null,done_at.gte." +
+          new Date(Date.now() - 90 * 86400000).toISOString(),
+      )
+      .order("created_at")
+      .limit(1000),
+    db.from("infos").select("*").order("position").order("label"),
+    db.from("codes").select("id,label,updated_at").order("label"),
+    db.from("documents").select("*").order("title"),
+    db.from("push_prefs").select("muted"),
   ]);
   const people = value(members) ?? [];
   if (!people.length)
@@ -141,5 +208,10 @@ export async function load(start: string): Promise<Data> {
     jobs: value(jobs) ?? [],
     busy: value(busy) ?? [],
     todos: value(todos) ?? [],
+    groceries: value(groceries) ?? [],
+    infos: value(infos) ?? [],
+    codes: value(codes) ?? [],
+    documents: value(documents) ?? [],
+    muted: (value(prefsPush) ?? [])[0]?.muted ?? [],
   };
 }

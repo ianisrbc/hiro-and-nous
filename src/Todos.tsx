@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import {
+  CalendarClock,
+  Plus,
+  Repeat,
+  SlidersHorizontal,
+  Trash2,
+} from "lucide-react";
 import { api, value, type Data } from "./data";
 import { label, today } from "./planning";
-import { Sheet } from "./Family";
+import { Sheet } from "./ui";
 import {
   allTags,
   grouped,
@@ -38,6 +44,12 @@ function Meta({ todo, name }: { todo: Todo; name: Props["name"] }) {
       <span className={"pill seat" + (todo.assignee ?? 0)}>
         {assigneeName(todo, name)}
       </span>
+      {todo.repeat && (
+        <span>
+          <Repeat size={14} aria-hidden /> chaque {todo.repeat}
+          {todo.rotate ? ", en alternance" : ""}
+        </span>
+      )}
       {todo.tags.map((tag) => (
         <span className="tag" key={tag}>
           #{tag}
@@ -164,6 +176,28 @@ export function Todos({ data, seat, act, name }: Props) {
           ))}
         </div>
       )}
+      {!data.todos.some((t) => !t.done_at && t.tags.includes("ménage")) && (
+        <button
+          onClick={() =>
+            void act(async () =>
+              value(
+                await api()
+                  .from("todos")
+                  .insert({
+                    title: "Ménage de la semaine",
+                    tags: ["ménage"],
+                    assignee: seat,
+                    due: today(),
+                    repeat: "semaine",
+                    rotate: true,
+                  }),
+              ),
+            )
+          }
+        >
+          <Repeat size={16} /> Mettre en place le ménage en alternance
+        </button>
+      )}
       <label className="check">
         <input
           type="checkbox"
@@ -251,7 +285,9 @@ function TodoSheet({
     ),
     [tagText, setTagText] = useState(
       (todo?.tags ?? (defaults.tag ? [defaults.tag] : [])).join(", "),
-    );
+    ),
+    [repeat, setRepeat] = useState(todo?.repeat ?? ""),
+    [rotate, setRotate] = useState(todo?.rotate ?? false);
   const chosen = parseTags(tagText);
   return (
     <Sheet close={close}>
@@ -264,6 +300,9 @@ function TodoSheet({
             due: day || null,
             assignee: assignee ? +assignee : null,
             tags: chosen,
+            repeat: repeat || null,
+            rotate: !!repeat && !!assignee && rotate,
+            ...(repeat && !day ? { due: today() } : {}),
           };
           void act(async () => {
             value(
@@ -307,6 +346,24 @@ function TodoSheet({
             onChange={(e) => setDay(e.target.value)}
           />
         </label>
+        <label>
+          Répéter
+          <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+            <option value="">Jamais</option>
+            <option value="semaine">Chaque semaine</option>
+            <option value="mois">Chaque mois</option>
+          </select>
+        </label>
+        {repeat && assignee && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={rotate}
+              onChange={(e) => setRotate(e.target.checked)}
+            />
+            Alterner entre nous à chaque fois
+          </label>
+        )}
         <label>
           Tags, séparés par des virgules
           <input

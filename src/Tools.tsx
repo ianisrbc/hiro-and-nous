@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, edge, value, type Data } from "./data";
 import { label, today } from "./planning";
 type Common = {
@@ -383,5 +383,128 @@ export function Preferences({ data, seat, act }: Common & { seat: number }) {
       </p>
       <button onClick={() => api().auth.signOut()}>Se déconnecter</button>
     </>
+  );
+}
+const kinds = [
+  ["urgent", "Demandes express « Je ne peux pas »"],
+  ["planning", "Planning, lots et fermetures"],
+  ["todo", "Tâches qui me sont confiées"],
+  ["document", "Papiers qui expirent"],
+  ["info", "Autres nouvelles du foyer"],
+] as const;
+const keyBytes = (s: string) =>
+  Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
+    c.charCodeAt(0),
+  );
+async function currentSubscription() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window))
+    return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return (await reg?.pushManager.getSubscription()) ?? null;
+}
+export function Notifications({ data, act }: Common) {
+  const supported =
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window;
+  const [on, setOn] = useState<boolean | null>(null),
+    [muted, setMuted] = useState(data.muted);
+  useEffect(() => {
+    void currentSubscription().then((s) => setOn(!!s));
+  }, []);
+  async function enable() {
+    if ((await Notification.requestPermission()) !== "granted")
+      throw new Error(
+        "Notifications refusées. Autorisez-les dans les réglages du téléphone.",
+      );
+    const { key } = await edge<{ key: string | null }>({ action: "push" });
+    if (!key)
+      throw new Error(
+        "Les notifications push restent à configurer sur le serveur.",
+      );
+    const reg = await navigator.serviceWorker.ready;
+    const sub =
+      (await reg.pushManager.getSubscription()) ??
+      (await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: keyBytes(key),
+      }));
+    const json = sub.toJSON();
+    value(
+      await api().from("push_subscriptions").upsert(
+        {
+          endpoint: sub.endpoint,
+          p256dh: json.keys!.p256dh,
+          auth: json.keys!.auth,
+        },
+        { onConflict: "endpoint" },
+      ),
+    );
+    setOn(true);
+  }
+  async function disable() {
+    const sub = await currentSubscription();
+    if (sub) {
+      value(
+        await api()
+          .from("push_subscriptions")
+          .delete()
+          .eq("endpoint", sub.endpoint),
+      );
+      await sub.unsubscribe();
+    }
+    setOn(false);
+  }
+  return (
+    <section className="card">
+      <h2>Notifications</h2>
+      {!supported ? (
+        <p>
+          Sur iPhone, ajoutez d’abord l’app à l’écran d’accueil (Partager → Sur
+          l’écran d’accueil), puis ouvrez-la depuis l’icône.
+        </p>
+      ) : (
+        <div className="actions">
+          {on ? (
+            <button onClick={() => act(disable)}>
+              Couper sur cet appareil
+            </button>
+          ) : (
+            <button className="primary" onClick={() => act(enable)}>
+              Activer sur cet appareil
+            </button>
+          )}
+        </div>
+      )}
+      <fieldset>
+        <legend>Me prévenir pour</legend>
+        {kinds.map(([k, text]) => (
+          <label className="check" key={k}>
+            <input
+              type="checkbox"
+              checked={!muted.includes(k)}
+              onChange={(e) => {
+                const next = e.target.checked
+                  ? muted.filter((m) => m !== k)
+                  : [...muted, k];
+                setMuted(next);
+                void act(async () =>
+                  value(
+                    await api()
+                      .from("push_prefs")
+                      .upsert({ muted: next }, { onConflict: "seat" }),
+                  ),
+                );
+              }}
+            />
+            {text}
+          </label>
+        ))}
+      </fieldset>
+      <p className="todo-meta">
+        Vous n’êtes jamais prévenu de vos propres actions. L’historique garde 90
+        jours.
+      </p>
+    </section>
   );
 }
