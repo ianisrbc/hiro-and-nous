@@ -21,5 +21,9 @@ self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.a
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||r.headers.has('Authorization'))return;
 if(r.mode==='navigate'&&r.url.startsWith(root)){e.respondWith(fetch(r).catch(()=>caches.open(cache).then(c=>c.match(urls[0]))));return}
 if(urls.includes(r.url))e.respondWith(caches.open(cache).then(async c=>(await c.match(r))||fetch(r)))});
+self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch{d={body:e.data&&e.data.text()}}
+e.waitUntil(self.registration.showNotification(d.title||'Hiro & Nous',{body:d.body||'',tag:d.tag,icon:new URL('icon-192.png',root).href,badge:new URL('icon-192.png',root).href,data:{url:new URL(d.url||'#accueil',root).href}}))});
+self.addEventListener('notificationclick',e=>{e.notification.close();const url=e.notification.data&&e.notification.data.url||root;
+e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(ws=>{const w=ws.find(x=>x.url.startsWith(root));if(w){w.navigate(url);return w.focus()}return clients.openWindow(url)}))});
 `,
 );

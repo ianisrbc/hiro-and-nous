@@ -7,6 +7,8 @@ import {
 } from "../_shared/calendar.ts";
 import { assistant, transcribe } from "../_shared/assistant.ts";
 import { worker } from "../_shared/sync.ts";
+import { voice } from "../_shared/voice.ts";
+import { codes } from "../_shared/codes.ts";
 const actionLabels = new Map([
   ["audio", "la dictée"],
   ["chat", "l’assistant"],
@@ -15,6 +17,9 @@ const actionLabels = new Map([
   ["save", "la sélection des agendas"],
   ["busy", "la vérification des disponibilités"],
   ["retry", "le réessai de synchronisation"],
+  ["voice", "l’assistant vocal"],
+  ["code", "les codes du foyer"],
+  ["push", "l’activation des notifications"],
 ]);
 Deno.serve(async (req) => {
   const origin = new URL(env("APP_URL")).origin;
@@ -30,7 +35,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers });
   try {
     if (req.method !== "POST") throw new Fault(405, "Méthode non autorisée");
-    const { seat, uid } = await identity(req);
+    const { seat, uid, token } = await identity(req);
     const audio = req.headers.get("Content-Type")?.startsWith("audio/");
     const limit = audio ? 5_000_000 : 16000;
     const reader = req.body?.getReader();
@@ -85,6 +90,15 @@ Deno.serve(async (req) => {
         break;
       case "chat":
         data = await assistant(seat, p.text, p.start);
+        break;
+      case "voice":
+        data = await voice(seat, token, p.text);
+        break;
+      case "push":
+        data = { key: Deno.env.get("VAPID_PUBLIC_KEY") ?? null };
+        break;
+      case "code":
+        data = await codes(seat, p);
         break;
       case "connect":
         data = await consent(seat, uid);

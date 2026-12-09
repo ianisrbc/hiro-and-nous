@@ -15,6 +15,7 @@
     "test:providers": "deno test --allow-env --node-modules-dir=manual tests/edge-mocks.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
     "@supabase/supabase-js": "^2.50.0",
     "lucide-react": "^0.468.0",
     "react": "^19.1.0",
