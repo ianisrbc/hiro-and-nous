@@ -752,6 +752,27 @@ summary {
   min-width: 44px;
   min-height: 44px;
 }
+.info-date {
+  font-size: 0.78rem;
+  color: #6b7d70;
+}
+.info-history h3 {
+  margin: 0.6rem 0 0.3rem;
+  font-size: 0.95rem;
+}
+.info-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.info-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid #e3e8df;
+  overflow-wrap: anywhere;
+}
 .code {
   font-family: ui-monospace, monospace;
   letter-spacing: 0.08em;

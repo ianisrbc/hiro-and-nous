@@ -198,6 +198,26 @@ test("courses, tâches récurrentes et infos du foyer", async () => {
         .updated_by,
       2,
     );
+    // Mesures datées : l'ancienne valeur part dans l'historique avec sa date.
+    await db.exec(
+      "insert into infos(section,label,value,measured_on) values('tailles','Poids','9 kg','2026-11-02')",
+    );
+    await db.exec("update infos set label='Poids (kg)' where label='Poids'");
+    assert.deepEqual(await all("select * from info_history"), []);
+    await db.exec(
+      "update infos set value='9,4 kg', measured_on='2026-12-15' where section='tailles'",
+    );
+    assert.deepEqual(
+      await all(
+        "select value,measured_on::text as d,recorded_by from info_history",
+      ),
+      [{ value: "9 kg", d: "2026-11-02", recorded_by: 2 }],
+    );
+    await assert.rejects(
+      db.exec(
+        "insert into info_history(info_id,value,measured_on) select id,'x',now() from infos",
+      ),
+    );
     await assert.rejects(
       db.exec("insert into codes(label,secret) values('Porte','x')"),
     );
