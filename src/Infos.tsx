@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -17,6 +17,7 @@ import {
   type Data,
   type Doc,
   type Info,
+  type InfoHistory,
 } from "./data";
 import { label, plus, today } from "./planning";
 import { Sheet, type Act } from "./ui";
@@ -29,6 +30,12 @@ const sections = {
 type Section = keyof typeof sections;
 const short = (d: string) =>
   label(d, { day: "numeric", month: "short", year: "numeric" });
+// Santé et tailles évoluent avec Hiro : chaque valeur porte sa date.
+const dated = (s: Section) => s === "sante" || s === "tailles";
+const when = (i: Info) =>
+  i.measured_on
+    ? "Le " + short(i.measured_on)
+    : "Noté le " + short(today(new Date(i.updated_at)));
 export function Infos({ data, act }: { data: Data; act: Act }) {
   const [tab, setTab] = useState<"hiro" | "maison">(
       location.hash.includes("maison") ? "maison" : "hiro",
@@ -80,6 +87,9 @@ export function Infos({ data, act }: { data: Data; act: Act }) {
             <button className="todo-body" onClick={() => setInfo(i)}>
               <strong>{i.label}</strong>
               {i.value && <span className="todo-meta">{i.value}</span>}
+              {dated(s) && i.value && (
+                <span className="todo-meta info-date">{when(i)}</span>
+              )}
             </button>
             {i.phone && (
               <a
@@ -234,7 +244,24 @@ function InfoSheet({
     section = row?.section ?? (info as Section);
   const [l, setL] = useState(row?.label ?? ""),
     [v, setV] = useState(row?.value ?? ""),
-    [phone, setPhone] = useState(row?.phone ?? "");
+    [phone, setPhone] = useState(row?.phone ?? ""),
+    [day, setDay] = useState(row ? (row.measured_on ?? "") : today()),
+    [history, setHistory] = useState<InfoHistory[]>([]);
+  const id = row?.id;
+  useEffect(() => {
+    if (!id || !dated(section)) return;
+    let live = true;
+    void api()
+      .from("info_history")
+      .select("*")
+      .eq("info_id", id)
+      .order("measured_on", { ascending: false })
+      .limit(50)
+      .then((r) => live && setHistory(r.data ?? []));
+    return () => {
+      live = false;
+    };
+  }, [id, section]);
   return (
     <Sheet close={close}>
       <form
@@ -244,6 +271,7 @@ function InfoSheet({
             label: l.trim(),
             value: v.trim(),
             phone: phone.trim() || null,
+            ...(dated(section) && { measured_on: day || null }),
           };
           void act(async () => {
             value(
@@ -281,9 +309,24 @@ function InfoSheet({
           <textarea
             maxLength={500}
             value={v}
-            onChange={(e) => setV(e.target.value)}
+            onChange={(e) => {
+              setV(e.target.value);
+              // Nouvelle valeur : la date passe à aujourd'hui sauf si elle a déjà été changée.
+              if (row && day === (row.measured_on ?? "")) setDay(today());
+            }}
           />
         </label>
+        {dated(section) && (
+          <label>
+            Date de la mesure
+            <input
+              type="date"
+              max={today()}
+              value={day}
+              onChange={(e) => setDay(e.target.value)}
+            />
+          </label>
+        )}
         {(section === "contacts" || phone) && (
           <label>
             Téléphone
@@ -294,6 +337,19 @@ function InfoSheet({
               onChange={(e) => setPhone(e.target.value)}
             />
           </label>
+        )}
+        {history.length > 0 && (
+          <section className="info-history" aria-label="Historique">
+            <h3>Historique</h3>
+            <ul>
+              {history.map((h) => (
+                <li key={h.id}>
+                  <span>{h.value}</span>
+                  <span className="todo-meta">{short(h.measured_on)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <div className="actions">
           <button className="primary" type="submit">

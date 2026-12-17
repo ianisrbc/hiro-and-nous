@@ -1,4 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+const today = () =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(
+    new Date(),
+  );
 test("écran de connexion sur mobile", async ({ page }) => {
   await page.goto("/");
   await expect(
@@ -438,6 +442,25 @@ test("infos : fiche de Hiro, codes masqués et papiers", async ({ page }) => {
           updated_by: 2,
           updated_at: "2026-12-01T10:00:00Z",
         },
+        {
+          id: "i2",
+          section: "tailles",
+          label: "Poids",
+          value: "9,4 kg",
+          phone: null,
+          position: 0,
+          measured_on: "2026-12-15",
+          updated_by: 1,
+          updated_at: "2026-12-15T10:00:00Z",
+        },
+      ],
+      info_history: [
+        {
+          id: "h1",
+          info_id: "i2",
+          value: "9 kg",
+          measured_on: "2026-11-02",
+        },
       ],
       codes: [
         {
@@ -454,6 +477,18 @@ test("infos : fiche de Hiro, codes masqués et papiers", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "Appeler Pédiatre" }),
   ).toHaveAttribute("href", "tel:0123456789");
+  await expect(page.getByText("Le 15 déc. 2026")).toBeVisible();
+  await page.getByRole("button", { name: /^Poids/ }).click();
+  await expect(page.getByLabel("Date de la mesure")).toHaveValue("2026-12-15");
+  const history = page.getByRole("region", { name: "Historique" });
+  await expect(history.getByText("9 kg")).toBeVisible();
+  await expect(history.getByText("2 nov. 2026")).toBeVisible();
+  await page.getByLabel("Détail").fill("9,6 kg");
+  await expect(page.getByLabel("Date de la mesure")).toHaveValue(today());
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect
+    .poll(() => writes.find((w) => w.path === "infos")?.body)
+    .toMatchObject({ value: "9,6 kg", measured_on: today() });
   await page.getByRole("button", { name: "Maison et papiers" }).click();
   await expect(page.getByText("••••••")).toBeVisible();
   await expect(page.getByText("4521B")).toBeHidden();

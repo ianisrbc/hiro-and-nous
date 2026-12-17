@@ -73,8 +73,15 @@ export type Info = {
   value: string;
   phone: string | null;
   position: number;
+  measured_on: string | null;
   updated_by: number | null;
   updated_at: string;
+};
+export type InfoHistory = {
+  id: string;
+  info_id: string;
+  value: string;
+  measured_on: string;
 };
 export type Code = { id: string; label: string; updated_at: string };
 export type Doc = {
